@@ -68,7 +68,7 @@ export interface AnswerRecord {
 
 /** 學員名單（doc ID = 學員代碼） */
 export interface Student {
-  /** 學員代碼，例如 TW00103698；同時是資料庫文件 ID */
+  /** 學員代碼，例如 TW00100001；同時是資料庫文件 ID */
   studentId: string;
   name: string;
   /** 手機（選填），可作為登入依據 */

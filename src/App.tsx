@@ -167,6 +167,11 @@ export default function App() {
         ) : (
           <span className="anon-badge">未登入・進度不記錄</span>
         )}
+        {route.view !== 'admin' && (
+          <a className="admin-link" href="#/admin" title="管理後台">
+            管理
+          </a>
+        )}
       </header>
 
       <main className="app-main">
@@ -225,9 +230,6 @@ export default function App() {
         )}
       </main>
 
-      <footer className="app-footer">
-        {route.view !== 'admin' && <a href="#/admin">管理後台</a>}
-      </footer>
     </div>
   );
 }

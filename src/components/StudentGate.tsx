@@ -46,7 +46,7 @@ export default function StudentGate({ onBound, onSkip, allowGuest }: Props) {
             <input
               className="input mono"
               autoComplete="off"
-              placeholder="TW00103698 或 0912345678"
+              placeholder="TW00100001 或 0912345678"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />

@@ -1,5 +1,8 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import { downloadCsv } from '../../lib/csv';
+import { listAllCourses } from '../../lib/coursesRepo';
+import { loadRegionRecords } from '../../lib/progressRepo';
+import { segmentSeconds } from '../../lib/format';
 import {
   deleteStudent,
   deleteStudents,
@@ -29,6 +32,8 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
   const [text, setText] = useState('');
   const [parsed, setParsed] = useState<{ rows: RosterRow[]; errors: string[] } | null>(null);
   const [search, setSearch] = useState('');
+  /** ''＝全部；'__none'＝未指定系列；其餘為 seriesId */
+  const [seriesFilter, setSeriesFilter] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<Student | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -144,6 +149,8 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
   const filtered = useMemo(() => {
     const q = search.trim();
     return filterByClassroom(students ?? []).filter((s) => {
+      if (seriesFilter === '__none' && s.seriesIds.length > 0) return false;
+      if (seriesFilter && seriesFilter !== '__none' && !s.seriesIds.includes(seriesFilter)) return false;
       if (!q) return true;
       return (
         s.name.includes(q) ||
@@ -153,7 +160,15 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
         s.groupSmall.includes(q)
       );
     });
-  }, [students, search, filterByClassroom]);
+  }, [students, search, seriesFilter, filterByClassroom]);
+
+  /** 學員所屬系列名稱（僅顯示此帳號可見的系列；其餘以「其他系列」表示） */
+  const seriesLabel = (s: Student) => {
+    if (s.seriesIds.length === 0) return '';
+    return s.seriesIds
+      .map((id) => series.find((x) => x.seriesId === id)?.name ?? '其他系列')
+      .join('、');
+  };
 
   const allChecked = filtered.length > 0 && filtered.every((s) => selected.includes(s.studentId));
 
@@ -167,9 +182,104 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     setBusy(true);
     try {
       await deleteStudents(region, selected);
+      logEvent({ action: 'roster.delete', target: region, detail: { count: selected.length, exported: false } });
       reload();
     } catch (e) {
       setError('刪除失敗：' + (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * 結業封存：先下載選取學員的完整資料（名單＋系列＋各課程進度），
+   * 確認檔案已產生後才刪除，避免資料遺失。
+   */
+  const handleExportAndDelete = async () => {
+    if (selected.length === 0) return;
+    const chosen = (students ?? []).filter((s) => selected.includes(s.studentId));
+    if (chosen.length === 0) return;
+
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    const loaded = await Promise.all([listAllCourses(), loadRegionRecords(region, chosen)]).catch(
+      (e: unknown) => {
+        setError('讀取學習資料失敗，已取消，未刪除任何資料：' + (e instanceof Error ? e.message : String(e)));
+        return null;
+      }
+    );
+    if (!loaded) {
+      setBusy(false);
+      return;
+    }
+    const [courseList, records] = loaded;
+
+    const extraKeys = [...new Set(chosen.flatMap((s) => Object.keys(s.extra ?? {})))];
+    const header = [
+      '區域', '學員代碼', '姓名', '母班', '大組', '小組', '身份', '系列',
+      ...extraKeys,
+      ...courseList.map((c) => `${c.title}（進度）`),
+      '完課數', '學習時數(分)', '最後更新',
+    ];
+    const body = records.map((rec) => {
+      const s = rec.student;
+      let done = 0;
+      let sec = 0;
+      let last = 0;
+      const cells = courseList.map((c) => {
+        const p = rec.progress[c.courseId];
+        const total = c.segments.length;
+        const passed = p?.passed.length ?? 0;
+        if (p) {
+          sec += p.watchedSec ?? segmentSeconds(c.segments, p.passed);
+          if (p.updatedAt > last) last = p.updatedAt;
+        }
+        if (total > 0 && passed >= total) {
+          done += 1;
+          return '完課';
+        }
+        return passed > 0 ? `${passed}/${total}` : '';
+      });
+      return [
+        region,
+        s.studentId,
+        s.name,
+        s.classroom,
+        s.groupLarge,
+        s.groupSmall,
+        s.role,
+        seriesLabel(s),
+        ...extraKeys.map((k) => s.extra?.[k] ?? ''),
+        ...cells,
+        done,
+        Math.round(sec / 60),
+        last ? new Date(last).toLocaleString('zh-TW', { hour12: false }) : '',
+      ];
+    });
+
+    const today = new Date().toISOString().slice(0, 10);
+    downloadCsv(`結業封存_${region}_${today}_${chosen.length}人.csv`, [header, ...body]);
+
+    const ok = window.confirm(
+      `已下載 ${chosen.length} 位學員的封存檔。\n\n` +
+        `確定要刪除這 ${chosen.length} 位學員的名單、登入資料與全部學習進度嗎？\n` +
+        `刪除後無法復原。`
+    );
+    if (!ok) {
+      setBusy(false);
+      setMessage(`已匯出 ${chosen.length} 位學員，尚未刪除。`);
+      logEvent({ action: 'records.export', target: region, detail: { kind: '結業封存', rows: body.length, deleted: false } });
+      return;
+    }
+
+    try {
+      await deleteStudents(region, selected);
+      logEvent({ action: 'roster.delete', target: region, detail: { count: selected.length, exported: true } });
+      setMessage(`已匯出並刪除 ${chosen.length} 位學員。`);
+      reload();
+    } catch (e) {
+      setError('刪除失敗（封存檔已下載，可放心重試）：' + (e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -485,13 +595,33 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
               </h3>
               <div className="row-gap">
                 {selected.length > 0 && (
-                  <button className="btn small danger" onClick={handleBatchDelete} disabled={busy}>
-                    刪除選取（{selected.length}）
-                  </button>
+                  <>
+                    <button className="btn small primary" onClick={handleExportAndDelete} disabled={busy}>
+                      匯出並刪除（{selected.length}）
+                    </button>
+                    <button className="btn small danger" onClick={handleBatchDelete} disabled={busy}>
+                      直接刪除（{selected.length}）
+                    </button>
+                  </>
                 )}
                 <button className="btn small" onClick={handleExportRoster} disabled={filtered.length === 0}>
                   匯出名單
                 </button>
+                <select
+                  className="select"
+                  style={{ width: 150 }}
+                  value={seriesFilter}
+                  onChange={(e) => setSeriesFilter(e.target.value)}
+                  aria-label="依系列篩選"
+                >
+                  <option value="">全部系列</option>
+                  <option value="__none">未指定系列</option>
+                  {series.map((s) => (
+                    <option key={s.seriesId} value={s.seriesId}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
                 <input
                   className="input"
                   style={{ width: 200 }}
@@ -516,6 +646,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                       </th>
                       <th>學員代碼</th>
                       <th>姓名</th>
+                      <th>系列</th>
                       <th>手機</th>
                       <th>母班</th>
                       <th>大組</th>
@@ -540,6 +671,13 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                         <td className="mono">{s.studentId}</td>
                         <td>
                           <strong>{s.name}</strong>
+                        </td>
+                        <td>
+                          {seriesLabel(s) ? (
+                            <span className="chip subtle">{seriesLabel(s)}</span>
+                          ) : (
+                            <span className="hint">未指定</span>
+                          )}
                         </td>
                         <td className="mono">{s.phone || ''}</td>
                         <td>{s.classroom}</td>

@@ -354,12 +354,10 @@ button {
   gap: 14px;
 }
 
+/* 平板直向以下：影片在上、測驗其次、段落列表在最下（避免手機一進來先看到長清單） */
 @media (max-width: 880px) {
   .lesson-grid {
     grid-template-columns: 1fr;
-  }
-  .segment-panel {
-    order: -1;
   }
 }
 
@@ -1718,4 +1716,196 @@ textarea.input {
   font-size: 17px;
   margin-bottom: 6px;
   line-height: 1.45;
+}
+
+/* ==================== 後台入口（右上角，低調） ==================== */
+.admin-link {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 1px dotted #c3bfb4;
+  white-space: nowrap;
+  padding: 2px 0;
+}
+
+.admin-link:hover {
+  color: var(--accent);
+}
+
+/* ==================== 響應式：平板與手機 ==================== */
+
+/* 平板（直向 / 橫向小尺寸）：課程卡兩欄 */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-table.compact th,
+  .admin-table.compact td {
+    font-size: 12.5px;
+  }
+}
+
+/* 手機 */
+@media (max-width: 640px) {
+  .app-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 10px max(12px, env(safe-area-inset-left)) 10px max(12px, env(safe-area-inset-right));
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .brand-title {
+    font-size: 15px;
+  }
+
+  .who {
+    font-size: 12px;
+  }
+
+  .anon-badge {
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.4;
+    padding: 2px 8px;
+  }
+
+  .app-main {
+    padding: 14px 12px 32px;
+  }
+
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .panel {
+    padding: 14px;
+  }
+
+  .section-head {
+    flex-wrap: wrap;
+  }
+
+  .admin-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-bar .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tab {
+    flex: none;
+  }
+
+  .field.inline {
+    align-items: flex-start;
+  }
+
+  .inline-form .input {
+    width: 100%;
+  }
+
+  /* iOS 聚焦輸入框時不會自動放大頁面 */
+  .input,
+  .select {
+    font-size: 16px;
+  }
+
+  .player-overlay {
+    padding: 14px;
+  }
+
+  .player-overlay h2 {
+    font-size: 17px;
+  }
+
+  .quiz-opt {
+    padding: 12px;
+  }
+
+  .peers-panel .section-head {
+    align-items: flex-start;
+  }
+
+  .lesson-main {
+    gap: 12px;
+  }
+
+  .controls {
+    padding: 8px 10px;
+  }
+
+  .controls .time {
+    font-size: 11.5px;
+  }
+}
+
+/* 觸控裝置：放大點擊範圍 */
+@media (pointer: coarse) {
+  .btn {
+    min-height: 40px;
+  }
+
+  .btn.tiny {
+    min-height: 34px;
+    padding: 6px 12px;
+  }
+
+  .btn.icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .seek {
+    height: 6px;
+  }
+
+  .seek::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+
+  .seek::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
+
+  .speed {
+    padding: 8px;
+  }
+
+  .ts-btn {
+    padding: 8px 12px;
+  }
+
+  .tab {
+    padding: 9px 14px;
+  }
+
+  .segment-item {
+    padding: 10px;
+  }
+
+  .quiz-opt {
+    padding: 13px 14px;
+  }
+
+  .check-col input {
+    width: 20px;
+    height: 20px;
+  }
 }

@@ -66,6 +66,10 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
     saved.lastPositionSec > 0 ? saved.lastPositionSec : null
   );
   const posRef = useRef(0);
+  const seekHoldRef = useRef<{ target: number; until: number } | null>(null);
+  const draggingRef = useRef(false);
+  /** 拖曳進度條時的暫存位置（null＝未拖曳） */
+  const [scrub, setScrub] = useState<number | null>(null);
 
   const activeSeg: Segment | undefined = segments[activeIndex];
   const reviewSeg: Segment | undefined = reviewIndex !== null ? segments[reviewIndex] : undefined;
@@ -162,7 +166,15 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
       if (!p) return;
       const t = p.getCurrentTime();
       if (typeof t !== 'number' || !Number.isFinite(t)) return;
-      setCurrentTime(t);
+
+      // 剛跳轉過，播放器還沒到達目標前，忽略舊時間，避免守門邏輯誤判而拉回
+      const hold = seekHoldRef.current;
+      if (hold) {
+        if (Date.now() < hold.until && Math.abs(t - hold.target) > 1.5) return;
+        seekHoldRef.current = null;
+      }
+
+      setCurrentTime((prev) => (Math.abs(prev - t) < 0.2 ? prev : t));
       posRef.current = t;
 
       const seg = guardSeg;
@@ -205,9 +217,18 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
 
   /* ---------- 操作 ---------- */
   const seekTo = (sec: number) => {
+    // 跳轉後一小段時間內，播放器回報的時間可能還是舊值，先以目標值為準，避免畫面與守門邏輯往回跳
+    seekHoldRef.current = { target: sec, until: Date.now() + 1500 };
     playerRef.current?.seek(sec);
     setCurrentTime(sec);
     posRef.current = sec;
+  };
+
+  /** 拖曳進度條：拖曳中只更新畫面數字，放開才真正跳轉（避免連續 seek 造成緩衝卡頓） */
+  const finishScrub = (sec: number) => {
+    draggingRef.current = false;
+    if (Number.isFinite(sec)) seekTo(sec);
+    setScrub(null);
   };
 
   const changeRate = (r: number) => {
@@ -441,6 +462,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
   const outOfRange =
     duration > 0 && activeSeg ? activeSeg.startSec >= duration : false;
   const totalDone = passed.length;
+  const shownTime = scrub ?? currentTime;
 
   return (
     <div className="lesson" data-textsize={textSize}>
@@ -561,18 +583,31 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
                   step={0.1}
                   value={
                     free
-                      ? Math.min(currentTime, duration || 1)
-                      : Math.min(Math.max(currentTime, segStart), segEnd || 1)
+                      ? Math.min(shownTime, duration || 1)
+                      : Math.min(Math.max(shownTime, segStart), segEnd || 1)
                   }
-                  onChange={(e) => seekTo(Number(e.target.value))}
+                  onPointerDown={() => {
+                    draggingRef.current = true;
+                  }}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setScrub(v);
+                    // 鍵盤操作沒有 pointerdown，直接跳轉；滑鼠/觸控拖曳則等放開再跳
+                    if (!draggingRef.current) seekTo(v);
+                  }}
+                  onPointerUp={(e) => finishScrub(Number(e.currentTarget.value))}
+                  onPointerCancel={(e) => finishScrub(Number(e.currentTarget.value))}
+                  onKeyUp={(e) => {
+                    if (scrub !== null) finishScrub(Number(e.currentTarget.value));
+                  }}
                   disabled={!ready || phase !== 'playing'}
                   aria-label="播放進度"
                 />
 
                 <span className="time">
                   {free
-                    ? `${fmtTime(currentTime)} / ${fmtTime(duration)}`
-                    : `${fmtTime(Math.max(currentTime - segStart, 0))} / ${fmtTime(Math.max(segEnd - segStart, 0))}`}
+                    ? `${fmtTime(shownTime)} / ${fmtTime(duration)}`
+                    : `${fmtTime(Math.max(shownTime - segStart, 0))} / ${fmtTime(Math.max(segEnd - segStart, 0))}`}
                 </span>
 
                 <select

@@ -162,12 +162,17 @@ async function createVimeoPlayer(opts: Options): Promise<PlayerHandle> {
   let cachedTime = 0;
   let cachedDuration = 0;
   let disposed = false;
+  // 跳轉後短時間內，忽略播放器尚未更新的舊時間，避免畫面回跳
+  let seekHoldTarget = 0;
+  let seekHoldUntil = 0;
 
   const tick = () => {
     void player
       .getCurrentTime()
       .then((t) => {
-        if (!disposed && Number.isFinite(t)) cachedTime = t;
+        if (disposed || !Number.isFinite(t)) return;
+        if (Date.now() < seekHoldUntil && Math.abs(t - seekHoldTarget) > 1.5) return;
+        cachedTime = t;
       })
       .catch(() => undefined);
   };
@@ -206,6 +211,8 @@ async function createVimeoPlayer(opts: Options): Promise<PlayerHandle> {
     pause: () => void player.pause().catch(() => undefined),
     seek: (sec) => {
       cachedTime = sec;
+      seekHoldTarget = sec;
+      seekHoldUntil = Date.now() + 1500;
       void player.setCurrentTime(sec).catch(() => undefined);
     },
     getCurrentTime: () => cachedTime,

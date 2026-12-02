@@ -19,6 +19,7 @@ export type AuditAction =
   | 'admin.grant_remove'
   | 'roster.import'
   | 'roster.export'
+  | 'roster.delete'
   | 'records.export'
   | 'course.save'
   | 'course.delete'
