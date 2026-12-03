@@ -21,6 +21,8 @@ interface Options {
   onStateChange: (playing: boolean) => void;
   onEnded: () => void;
   onError: (message: string) => void;
+  /** 緩衝中（跳轉到未載入的位置時會出現），用來顯示載入提示 */
+  onBuffering?: (buffering: boolean) => void;
 }
 
 declare global {
@@ -32,6 +34,9 @@ declare global {
 }
 
 let vimeoPromise: Promise<NonNullable<Window['Vimeo']>> | null = null;
+
+/** 跳轉後最長等待播放器到位的時間（毫秒），期間忽略播放器的舊時間 */
+export const SEEK_HOLD_MS = 8000;
 
 function loadVimeoApi(): Promise<NonNullable<Window['Vimeo']>> {
   if (window.Vimeo?.Player) return Promise.resolve(window.Vimeo);
@@ -96,6 +101,8 @@ async function createYouTubePlayer(opts: Options): Promise<PlayerHandle> {
       },
       onStateChange: (e: { data: number }) => {
         opts.onStateChange(e.data === 1);
+        // YouTube 狀態 3 = 緩衝中
+        opts.onBuffering?.(e.data === 3);
         if (e.data === 0) opts.onEnded();
       },
       onError: (e: { data: number }) => opts.onError(YT_ERRORS[e.data] ?? '影片載入失敗。'),
@@ -180,6 +187,8 @@ async function createVimeoPlayer(opts: Options): Promise<PlayerHandle> {
   const timer = window.setInterval(tick, 250);
 
   player.on('timeupdate', () => tick());
+  player.on('bufferstart', () => opts.onBuffering?.(true));
+  player.on('bufferend', () => opts.onBuffering?.(false));
   player.on('play', () => opts.onStateChange(true));
   player.on('pause', () => opts.onStateChange(false));
   player.on('ended', () => {
@@ -212,7 +221,7 @@ async function createVimeoPlayer(opts: Options): Promise<PlayerHandle> {
     seek: (sec) => {
       cachedTime = sec;
       seekHoldTarget = sec;
-      seekHoldUntil = Date.now() + 1500;
+      seekHoldUntil = Date.now() + SEEK_HOLD_MS;
       void player.setCurrentTime(sec).catch(() => undefined);
     },
     getCurrentTime: () => cachedTime,

@@ -1718,6 +1718,38 @@ textarea.input {
   line-height: 1.45;
 }
 
+/* 跳轉／緩衝時的載入提示（不擋住播放器操作） */
+.player-loading {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(20, 18, 14, 0.75);
+  color: #f3efe6;
+  font-size: 12.5px;
+  pointer-events: none;
+}
+
+.player-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: player-spin 0.8s linear infinite;
+}
+
+@keyframes player-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ==================== 後台入口（右上角，低調） ==================== */
 .admin-link {
   margin-left: auto;

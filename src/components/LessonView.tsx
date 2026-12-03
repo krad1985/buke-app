@@ -1,7 +1,7 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDuration, fmtTime, segmentSeconds } from '../lib/format';
 import { IconPause, IconPlay, IconUsers } from './Icons';
-import { createPlayer, type PlayerHandle } from '../lib/player';
+import { createPlayer, SEEK_HOLD_MS, type PlayerHandle } from '../lib/player';
 import { courseVideo } from '../lib/video';
 import { listPublicStudentsInRegion } from '../lib/roster';
 import { loadCourseProgresses } from '../lib/progressRepo';
@@ -70,6 +70,10 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
   const draggingRef = useRef(false);
   /** 拖曳進度條時的暫存位置（null＝未拖曳） */
   const [scrub, setScrub] = useState<number | null>(null);
+  /** 剛跳轉、等待播放器到位 */
+  const [seeking, setSeeking] = useState(false);
+  /** 播放器緩衝中 */
+  const [buffering, setBuffering] = useState(false);
 
   const activeSeg: Segment | undefined = segments[activeIndex];
   const reviewSeg: Segment | undefined = reviewIndex !== null ? segments[reviewIndex] : undefined;
@@ -115,6 +119,9 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
       },
       onEnded: () => setPhase((p) => (p === 'playing' ? 'quiz' : p)),
       onError: (message) => setLoadError(message),
+      onBuffering: (b) => {
+        if (!disposed) setBuffering(b);
+      },
     })
       .then((handle) => {
         if (disposed) {
@@ -172,6 +179,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
       if (hold) {
         if (Date.now() < hold.until && Math.abs(t - hold.target) > 1.5) return;
         seekHoldRef.current = null;
+        setSeeking(false);
       }
 
       setCurrentTime((prev) => (Math.abs(prev - t) < 0.2 ? prev : t));
@@ -218,7 +226,8 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
   /* ---------- 操作 ---------- */
   const seekTo = (sec: number) => {
     // 跳轉後一小段時間內，播放器回報的時間可能還是舊值，先以目標值為準，避免畫面與守門邏輯往回跳
-    seekHoldRef.current = { target: sec, until: Date.now() + 1500 };
+    seekHoldRef.current = { target: sec, until: Date.now() + SEEK_HOLD_MS };
+    setSeeking(true);
     playerRef.current?.seek(sec);
     setCurrentTime(sec);
     posRef.current = sec;
@@ -522,6 +531,13 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
                   role="presentation"
                 />
               )}
+
+            {ready && phase === 'playing' && (seeking || buffering) && (
+              <div className="player-loading" role="status" aria-live="polite">
+                <span className="player-spinner" aria-hidden="true" />
+                載入中，請稍候…
+              </div>
+            )}
 
             {!ready && !loadError && (
               <div className="player-overlay">
