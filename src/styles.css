@@ -1718,11 +1718,26 @@ textarea.input {
   line-height: 1.45;
 }
 
+/* 全螢幕時固定在右上角的退出鈕（手機上控制列不一定看得到） */
+.fs-exit {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 6;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(20, 18, 14, 0.8);
+  color: #fff;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 /* 跳轉／緩衝時的載入提示（不擋住播放器操作） */
 .player-loading {
   position: absolute;
   top: 12px;
-  right: 12px;
+  left: 12px;
   z-index: 3;
   display: flex;
   align-items: center;

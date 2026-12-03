@@ -67,6 +67,9 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
   );
   const posRef = useRef(0);
   const seekHoldRef = useRef<{ target: number; until: number } | null>(null);
+  const seekingRef = useRef(false);
+  const seekTargetRef = useRef(0);
+  const playingRef = useRef(false);
   const draggingRef = useRef(false);
   /** 拖曳進度條時的暫存位置（null＝未拖曳） */
   const [scrub, setScrub] = useState<number | null>(null);
@@ -113,6 +116,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
         setReady(true);
       },
       onStateChange: (isPlaying) => {
+        playingRef.current = isPlaying;
         setPlaying(isPlaying);
         const t = playerRef.current?.getCurrentTime() ?? 0;
         setCurrentTime(t);
@@ -177,8 +181,18 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
       // 剛跳轉過，播放器還沒到達目標前，忽略舊時間，避免守門邏輯誤判而拉回
       const hold = seekHoldRef.current;
       if (hold) {
-        if (Date.now() < hold.until && Math.abs(t - hold.target) > 1.5) return;
+        const reached = Math.abs(t - hold.target) <= 1.5;
+        const expired = Date.now() >= hold.until;
+        if (!reached && !expired) return;
         seekHoldRef.current = null;
+        if (expired && seekingRef.current) {
+          seekingRef.current = false;
+          setSeeking(false);
+        }
+      }
+      // 提示關閉時機：影片真正開始前進（緩衝時時間不會動），暫停中則到位即關閉
+      if (seekingRef.current && (!playingRef.current || t > seekTargetRef.current + 0.3)) {
+        seekingRef.current = false;
         setSeeking(false);
       }
 
@@ -227,6 +241,8 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
   const seekTo = (sec: number) => {
     // 跳轉後一小段時間內，播放器回報的時間可能還是舊值，先以目標值為準，避免畫面與守門邏輯往回跳
     seekHoldRef.current = { target: sec, until: Date.now() + SEEK_HOLD_MS };
+    seekingRef.current = true;
+    seekTargetRef.current = sec;
     setSeeking(true);
     playerRef.current?.seek(sec);
     setCurrentTime(sec);
@@ -472,6 +488,8 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
     duration > 0 && activeSeg ? activeSeg.startSec >= duration : false;
   const totalDone = passed.length;
   const shownTime = scrub ?? currentTime;
+  /** 原生全螢幕或偽全螢幕（iOS）任一種都算「全螢幕中」 */
+  const inFull = isFull || pseudoFull;
 
   return (
     <div className="lesson" data-textsize={textSize}>
@@ -531,6 +549,12 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
                   role="presentation"
                 />
               )}
+
+            {inFull && (
+              <button type="button" className="fs-exit" onClick={toggleFullscreen}>
+                ✕ 縮小
+              </button>
+            )}
 
             {ready && phase === 'playing' && (seeking || buffering) && (
               <div className="player-loading" role="status" aria-live="polite">
@@ -646,7 +670,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
                   disabled={!ready}
                   aria-label="全螢幕"
                 >
-                  {isFull ? '縮小' : '全螢幕'}
+                  {inFull ? '縮小' : '全螢幕'}
                 </button>
 
                 <button
