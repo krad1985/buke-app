@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { loadSettings, saveSettings } from '../../lib/settings';
 import { backfillRosters } from '../../lib/roster';
 import { repairAdminScopes } from '../../lib/admins';
+import HqSettings from './HqSettings';
 import { logEvent } from '../../lib/audit';
 import type { AppSettings } from '../../types';
 
@@ -96,6 +97,8 @@ export default function SettingsTab() {
           重建管理員索引
         </button>
       </div>
+
+      <HqSettings />
     </div>
   );
 }

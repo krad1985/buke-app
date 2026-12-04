@@ -89,7 +89,7 @@ export interface Student {
   updatedAt: number;
 }
 
-export type AdminRole = 'super' | 'series' | 'region' | 'classroom';
+export type AdminRole = 'super' | 'series' | 'region' | 'classroom' | 'hq';
 
 /** 單一權限（一個帳號可以有多個） */
 export interface AdminGrant {
@@ -126,6 +126,10 @@ export interface AdminProfile {
   classroomScopes?: string[];
   /** 總管理員：全權，不需要 grants */
   superAdmin: boolean;
+  /** HQ 共用帳號（唯讀、不綁區域） */
+  hq?: boolean;
+  /** HQ 帳號的歸屬 email（對應當初設定短碼的總管理員） */
+  owner?: string;
   /** 可切換的身分 */
   grants: AdminGrant[];
   /** 以下由「目前身分」推導，供畫面使用，不寫回資料庫 */

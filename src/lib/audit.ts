@@ -36,6 +36,12 @@ export interface AuditEvent {
 }
 
 /** fire-and-forget，寫入失敗不影響主要操作 */
+/** 目前登入者的歸屬 email（HQ 帳號才有值），寫入紀錄時一併帶上 */
+let auditOwner = '';
+export function setAuditOwner(owner: string): void {
+  auditOwner = owner;
+}
+
 export function logEvent(event: AuditEvent): void {
   const user = auth.currentUser;
   if (!user) return;
@@ -47,5 +53,6 @@ export function logEvent(event: AuditEvent): void {
     action: event.action,
     target: event.target ?? '',
     detail: event.detail ?? {},
+    owner: auditOwner,
   }).catch(() => undefined);
 }

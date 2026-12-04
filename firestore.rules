@@ -1,11 +1,13 @@
 rules_version = '2';
 
 // ============================================================
-// 管理端：Firebase Auth（電子郵件＋密碼）
-//   - 管理員以 admins/{uid} 判斷，須 enabled 且非 pending
-//   - 總管理員可做任何事
-//   - 區域窗口只能：核准自己區的「教室窗口」申請、停用/啟用、移除
-//   - 學員端免登入：課程/名單/系列/設定可讀，進度可讀可寫
+// 權限模型（Firebase Auth + admins/{uid}）
+//   - isAdmin：已啟用且非待審的管理員
+//   - isSuper：總管理員
+//   - isHQ：總部／指導法師共用帳號（唯讀，不綁區域）
+//   - isEditor：可寫入的管理員（isAdmin 且非 HQ）
+//   - HQ 不可讀 regions/*/students（含電話）與 phones；統計讀 stats/current
+//   - secrets/* 完全不開放（HQ 短碼雜湊只由 Cloud Functions 存取）
 // ============================================================
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -27,6 +29,12 @@ service cloud.firestore {
     function isSuper() {
       return isAdmin() && myAdmin().get('superAdmin', false) == true;
     }
+    function isHQ() {
+      return isAdmin() && myAdmin().get('hq', false) == true;
+    }
+    function isEditor() {
+      return isAdmin() && !isHQ();
+    }
     function myRegions() {
       return myAdmin().get('managedRegions', []);
     }
@@ -34,9 +42,9 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/config/admin_root);
     }
 
-    // 區域窗口核准：只能把「自己區的教室窗口申請」變成「該教室的窗口權限」
+    // 區域窗口核准：只能核准自己區的「班級窗口」申請
     function regionApproval() {
-      return isAdmin()
+      return isEditor()
         && resource.data.get('pending', false) == true
         && resource.data.get('superAdmin', false) == false
         && resource.data.get('request', {}).get('role', '') == 'classroom'
@@ -55,7 +63,7 @@ service cloud.firestore {
 
     // 區域窗口只能切換 enabled
     function regionToggle() {
-      return isAdmin()
+      return isEditor()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enabled'])
         && resource.data.get('grants', []).size() == 1
         && resource.data.grants[0].get('role', '') == 'classroom'
@@ -63,7 +71,7 @@ service cloud.firestore {
     }
 
     function regionDelete() {
-      return isAdmin()
+      return isEditor()
         && resource.data.get('grants', []).size() == 1
         && resource.data.grants[0].get('role', '') == 'classroom'
         && myRegions().hasAny([resource.data.grants[0].get('region', '')]);
@@ -71,10 +79,9 @@ service cloud.firestore {
 
     match /admins/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow list: if isAdmin();
+      allow list: if isEditor();
 
-      // 自助註冊（只能建立自己的「待核准、無權限」）；
-      // 管理員可代建任何帳號；尚未 bootstrap 時允許建立第一位總管理員
+      // 自助註冊（只能建立自己的待審帳號）；總管理員可建立；首次 bootstrap
       allow create: if (
         (
           signedIn()
@@ -102,72 +109,89 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 追加權限申請：本人可寫自己的申請；管理員可讀
+    // 權限申請：本人可寫自己的申請，編輯管理員可讀
     match /adminRequests/{uid} {
-      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow list: if isAdmin();
+      allow get: if signedIn() && (request.auth.uid == uid || isEditor());
+      allow list: if isEditor();
       allow create, update: if signedIn() && request.auth.uid == uid;
-      allow delete: if isAdmin();
+      allow delete: if isEditor();
     }
 
-    // 稽核紀錄：只寫不改不刪；學員端不寫入
+    // 操作紀錄
+    //   - 寫入：管理員寫自己的紀錄；HQ 寫入時 owner 必須等於自己文件中的 owner
+    //   - 讀取：總管理員全部；建立者只能讀 owner 為自己 email 的紀錄
     match /auditLogs/{logId} {
-      allow create: if isAdmin() && request.resource.data.actorUid == request.auth.uid;
-      allow read: if isSuper();
+      allow create: if (isEditor() || isHQ())
+        && request.resource.data.actorUid == request.auth.uid
+        && (!isHQ() || request.resource.data.get('owner', '') == myAdmin().get('owner', ''));
+      allow read: if isSuper()
+        || (isAdmin() && resource.data.get('owner', '') == myAdmin().get('email', '') && myAdmin().get('email', '') != '');
       allow update, delete: if false;
+    }
+
+    // 統計（Cloud Functions 寫入；超管與 HQ 唯讀）
+    match /stats/{doc} {
+      allow read: if isSuper() || isHQ();
+      allow write: if false;
+    }
+
+    // 祕密資料（短碼雜湊等）：完全不開放 client 存取
+    match /secrets/{doc} {
+      allow read, write: if false;
     }
 
     match /courses/{courseId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isEditor();
     }
 
     match /series/{seriesId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isEditor();
     }
 
     match /config/{docId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isEditor();
     }
 
     match /phones/{key} {
       allow get: if true;
-      allow list: if isAdmin();
-      allow write: if isAdmin();
+      allow list: if isEditor();
+      allow write: if isEditor();
     }
 
     match /regions/{region} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isEditor();
     }
-    // 名單：只有管理員可讀，且限自己區；教室窗口再細到自己的教室
+
+    // 學員名單：只有編輯管理員可讀寫自己區／班（HQ 不開放）
     match /regions/{region}/students/{studentId} {
-      allow get, list: if isAdmin() && (
+      allow get, list: if isEditor() && (
         isSuper()
         || myAdmin().get('managedRegions', []).hasAny([region])
         || resource.data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
       );
-      allow create, update: if isAdmin() && (
+      allow create, update: if isEditor() && (
         isSuper()
         || myAdmin().get('managedRegions', []).hasAny([region])
         || request.resource.data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
       );
-      allow delete: if isAdmin() && (
+      allow delete: if isEditor() && (
         isSuper()
         || myAdmin().get('managedRegions', []).hasAny([region])
         || resource.data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
       );
     }
 
-    // 學員端用的公開投影（不含電話）
+    // 學員端與 HQ 使用的不含電話名單
     match /rosterPublic/{region}/students/{studentId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isEditor();
     }
 
-    // 學習進度：學員端寫入，維持開放
+    // 學習進度（維持現況，安全修補另行處理）
     match /regions/{region}/students/{studentId}/progress/{courseId} {
       allow read, write: if true;
     }

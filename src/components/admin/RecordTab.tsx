@@ -2,7 +2,7 @@
 import { downloadCsv } from '../../lib/csv';
 import { segmentSeconds } from '../../lib/format';
 import { listAllCourses } from '../../lib/coursesRepo';
-import { listStudentsInRegion } from '../../lib/roster';
+import { listPublicStudentsInRegion, listStudentsInRegion } from '../../lib/roster';
 import { loadRegionRecords, type StudentRecord } from '../../lib/progressRepo';
 import { getPrefRegion, setPrefRegion } from '../../lib/adminPrefs';
 import { logEvent } from '../../lib/audit';
@@ -51,7 +51,11 @@ export default function RecordTab({ profile, series }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const students = await listStudentsInRegion(region, fixedClassroom || undefined);
+      // HQ 不讀 regions 名單（含電話），改讀不含電話的 rosterPublic
+      const students =
+        profile.role === 'hq'
+          ? await listPublicStudentsInRegion(region)
+          : await listStudentsInRegion(region, fixedClassroom || undefined);
       const scoped = fixedClassroom
         ? students.filter((s) => s.classroom === fixedClassroom)
         : students;

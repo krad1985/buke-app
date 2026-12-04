@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { authMessage, loginAdmin, registerAdmin } from '../../lib/admins';
+import { authMessage, loadProfile, loginAdmin, registerAdmin } from '../../lib/admins';
+import { hqLogin } from '../../lib/hq';
 import { listSeries } from '../../lib/series';
 import { REGIONS } from '../../lib/regions';
 import type { AdminProfile, AdminRequest, Series } from '../../types';
 
 export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfile) => void }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'hq'>('login');
+  const [hqCode, setHqCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -33,7 +35,12 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
     setError(null);
     setOk(null);
     try {
-      if (mode === 'register') {
+      if (mode === 'hq') {
+        const uid = await hqLogin(hqCode);
+        const p = await loadProfile(uid);
+        if (!p) throw new Error('HQ 帳號尚未建立，請聯絡總管理員。');
+        onSignedIn(p);
+      } else if (mode === 'register') {
         await registerAdmin(email, password, name, request);
         setOk('已送出申請，核准後即可登入。');
         setMode('login');
@@ -50,9 +57,23 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
 
   return (
     <div className="panel login-panel">
-      <h1>{mode === 'register' ? '申請管理帳號' : '管理後台'}</h1>
+      <h1>{mode === 'register' ? '申請管理帳號' : mode === 'hq' ? '總部／指導法師登入' : '管理後台'}</h1>
 
       <form onSubmit={submit} className="login-form">
+        {mode === 'hq' ? (
+          <label className="field">
+            <span>短碼</span>
+            <input
+              className="input"
+              type="password"
+              autoComplete="off"
+              value={hqCode}
+              onChange={(e) => setHqCode(e.target.value)}
+              required
+            />
+          </label>
+        ) : (
+        <>
         <label className="field">
           <span>電子郵件</span>
           <input
@@ -75,6 +96,9 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
             required
           />
         </label>
+
+        </>
+        )}
 
         {mode === 'register' && (
           <>
@@ -177,6 +201,21 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
           type="button"
           className="link-btn"
           onClick={() => {
+            setMode(mode === 'hq' ? 'login' : 'hq');
+            setError(null);
+            setOk(null);
+          }}
+        >
+          {mode === 'hq' ? '返回管理員登入' : '總部／指導法師登入'}
+        </button>
+      </p>
+
+      {mode !== 'hq' && (
+      <p className="gate-skip">
+        <button
+          type="button"
+          className="link-btn"
+          onClick={() => {
             setMode(mode === 'login' ? 'register' : 'login');
             setError(null);
             setOk(null);
@@ -185,6 +224,7 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
           {mode === 'register' ? '回登入' : '申請帳號'}
         </button>
       </p>
+      )}
     </div>
   );
 }

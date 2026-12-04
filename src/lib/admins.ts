@@ -33,6 +33,9 @@ const scopesOf = (grants: Pick<AdminGrant, 'role' | 'region' | 'classroom'>[]) =
 });
 
 export function applyActive(profile: AdminProfile, activeGrantId: string | null): AdminProfile {
+  if (profile.hq) {
+    return { ...profile, role: 'hq', region: '', classroom: '', seriesIds: [] };
+  }
   if (profile.superAdmin && (activeGrantId === '__super' || !profile.grants.length)) {
     return { ...profile, role: 'super', region: '', classroom: '', seriesIds: [] };
   }
@@ -100,6 +103,8 @@ export function normalizeProfile(raw: Record<string, unknown>, activeGrantId: st
     region: '',
     classroom: '',
     seriesIds: [],
+    hq: raw.hq === true,
+    owner: (raw.owner as string) ?? '',
   };
   return applyActive(base, activeGrantId);
 }
@@ -423,6 +428,8 @@ export async function changeMyPassword(oldPass: string, newPass: string): Promis
 
 export function roleLabel(p: AdminProfile): string {
   switch (p.role) {
+    case 'hq':
+      return 'HQ（總部／指導法師）';
     case 'super':
       return '總管理員';
     case 'series':

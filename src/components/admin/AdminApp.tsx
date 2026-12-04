@@ -7,14 +7,19 @@ import RecordTab from './RecordTab';
 import SeriesTab from './SeriesTab';
 import SettingsTab from './SettingsTab';
 import StudentTab from './StudentTab';
+import StatsTab from './StatsTab';
+import CourseViewTab from './CourseViewTab';
+import { setAuditOwner } from '../../lib/audit';
 import { applyActive, loadProfile, logoutAdmin, roleLabel, submitExtraRequest, watchAuth } from '../../lib/admins';
 import { listSeries } from '../../lib/series';
 import { REGIONS } from '../../lib/regions';
 import type { AdminGrant, AdminProfile, Series } from '../../types';
 
-type TabId = 'series' | 'courses' | 'students' | 'records' | 'admins' | 'settings' | 'password';
+type TabId = 'series' | 'courses' | 'students' | 'records' | 'admins' | 'settings' | 'password' | 'stats' | 'hqCourses';
 
 const TAB_LABELS: Record<TabId, string> = {
+  stats: '統計',
+  hqCourses: '課程檢視',
   series: '系列',
   courses: '課程管理',
   students: '學員名單',
@@ -25,7 +30,8 @@ const TAB_LABELS: Record<TabId, string> = {
 };
 
 const TABS_BY_ROLE: Record<AdminProfile['role'], TabId[]> = {
-  super: ['series', 'courses', 'students', 'records', 'admins', 'settings', 'password'],
+  super: ['series', 'courses', 'students', 'records', 'stats', 'admins', 'settings', 'password'],
+  hq: ['stats', 'hqCourses', 'records'],
   series: ['courses', 'password'],
   region: ['students', 'records', 'admins', 'password'],
   classroom: ['students', 'records', 'password'],
@@ -38,6 +44,11 @@ export default function AdminApp() {
   const [series, setSeries] = useState<Series[]>([]);
   const [activeGrantId, setActiveGrantId] = useState<string | null>(null);
   const [reqOpen, setReqOpen] = useState(false);
+
+  // HQ 的操作紀錄要帶上歸屬 email
+  useEffect(() => {
+    setAuditOwner(profile?.owner ?? '');
+  }, [profile]);
 
   useEffect(() => {
     const unsub = watchAuth(async (uid) => {
@@ -165,7 +176,7 @@ export default function AdminApp() {
           ) : (
             <span className="hint">・{roleLabel(profile)}</span>
           )}
-          {profile.role !== 'super' && (
+          {profile.role !== 'super' && profile.role !== 'hq' && (
             <button className="btn tiny" onClick={() => setReqOpen(true)}>
               申請權限
             </button>
@@ -197,6 +208,10 @@ export default function AdminApp() {
       {tab === 'courses' && (profile.role === 'super' || profile.role === 'series') && (
         <CourseTab profile={profile} series={mySeries} allSeries={series} />
       )}
+      {tab === 'stats' && (profile.role === 'super' || profile.role === 'hq') && (
+        <StatsTab canRecompute={profile.role === 'super'} />
+      )}
+      {tab === 'hqCourses' && profile.role === 'hq' && <CourseViewTab />}
       {tab === 'students' && <StudentTab profile={profile} series={mySeries} />}
       {tab === 'records' && <RecordTab profile={profile} series={mySeries} />}
       {tab === 'admins' && (profile.role === 'super' || profile.role === 'region') && (
