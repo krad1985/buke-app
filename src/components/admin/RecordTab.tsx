@@ -12,6 +12,8 @@ import type { AdminProfile, Course, Series, Student } from '../../types';
 const fmtDate = (ts?: number) => (ts ? new Date(ts).toLocaleString('zh-TW', { hour12: false }) : '');
 const pct = (done: number, base: number) => (base > 0 ? Math.round((done / base) * 100) : 0);
 const today = () => new Date().toISOString().slice(0, 10);
+/** 課程代號：C01、C02…（依系列內排序） */
+const codeOf = (i: number) => `C${String(i + 1).padStart(2, '0')}`;
 
 interface Row {
   studentId: string;
@@ -111,6 +113,19 @@ function buildGroups(courses: Course[], records: StudentRecord[]): GroupRow[] {
   );
 }
 
+/** 課程代號對照（表格用代號，避免課程名稱太長破壞版面） */
+function Legend({ courses }: { courses: Course[] }) {
+  return (
+    <p className="legend">
+      {courses.map((c, i) => (
+        <span key={c.courseId}>
+          <b>{codeOf(i)}</b> {c.title}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 function SeriesSection({
   section,
   region,
@@ -121,6 +136,7 @@ function SeriesSection({
   onlyRecorded: boolean;
 }) {
   const { series, courses, records, rows, groups } = section;
+  const [view, setView] = useState<'records' | 'groups'>('records');
 
   const visibleRows = onlyRecorded
     ? rows.filter((r) => r.doneCount > 0 || Object.values(r.cells).some(Boolean))
@@ -129,7 +145,7 @@ function SeriesSection({
   const handleExportGroups = () => {
     const header = [
       '區域', '大組', '小組', '人數',
-      ...courses.map((c) => `${c.title} 完成率%`),
+      ...courses.map((_c, i) => `${codeOf(i)} 完成率%`),
       '總完成率%',
     ];
     const body = groups.map((g) => [
@@ -140,14 +156,15 @@ function SeriesSection({
       ...courses.map((c) => pct(g.perCourse[c.courseId] ?? 0, g.count)),
       pct(g.done, g.total),
     ]);
-    downloadCsv(`小組完成度_${series.name}_${region}_${today()}.csv`, [header, ...body]);
+    const legend = [[''], ['代號對照'], ...courses.map((c, i) => [codeOf(i), c.title])];
+    downloadCsv(`小組完成度_${series.name}_${region}_${today()}.csv`, [header, ...body, ...legend]);
     logEvent({ action: 'records.export', target: region, detail: { kind: '小組完成度', series: series.name, rows: body.length } });
   };
 
   const handleExport = () => {
     const header = [
       '區域', '學員代碼', '母班', '大組', '小組', '身份', '姓名',
-      ...courses.map((c) => c.title),
+      ...courses.map((_c, i) => codeOf(i)),
       '完課數', '已學習時數(分)', '最後更新',
     ];
     const body = visibleRows.map((r) => [
@@ -163,7 +180,8 @@ function SeriesSection({
       r.minutes,
       fmtDate(r.lastUpdated),
     ]);
-    downloadCsv(`學習記錄_${series.name}_${region}_${today()}.csv`, [header, ...body]);
+    const legend = [[''], ['代號對照'], ...courses.map((c, i) => [codeOf(i), c.title])];
+    downloadCsv(`學習記錄_${series.name}_${region}_${today()}.csv`, [header, ...body, ...legend]);
     logEvent({ action: 'records.export', target: region, detail: { kind: '總表', series: series.name, rows: body.length } });
   };
 
@@ -204,28 +222,95 @@ function SeriesSection({
   };
 
   return (
-    <div className="panel" style={{ marginBottom: 16 }}>
+    <div className="series-section">
       <div className="section-head">
-        <h3>
-          {series.name}
-          <span className="hint"> 　學員 {records.length} 人・課程 {courses.length} 門</span>
-        </h3>
+        <div>
+          <h3>{series.name}</h3>
+          <p className="hint">
+            學員 {records.length} 人・課程 {courses.length} 門
+          </p>
+        </div>
         <div className="row-gap">
-          <button className="btn" onClick={handleExportGroups} disabled={groups.length === 0}>
-            匯出小組完成度
-          </button>
-          <button className="btn" onClick={handleExport} disabled={visibleRows.length === 0}>
-            匯出總表
-          </button>
-          <button className="btn" onClick={handleExportDetail} disabled={records.length === 0}>
-            匯出明細
-          </button>
+          {view === 'records' ? (
+            <>
+              <button className="btn" onClick={handleExport} disabled={visibleRows.length === 0}>
+                匯出總表
+              </button>
+              <button className="btn" onClick={handleExportDetail} disabled={records.length === 0}>
+                匯出明細
+              </button>
+            </>
+          ) : (
+            <button className="btn" onClick={handleExportGroups} disabled={groups.length === 0}>
+              匯出小組完成度
+            </button>
+          )}
         </div>
       </div>
 
-      {groups.length > 0 && (
+      <div className="pill-group" role="tablist" aria-label="檢視">
+        <button className={`pill ${view === 'records' ? 'active' : ''}`} onClick={() => setView('records')}>
+          學習記錄
+        </button>
+        <button className={`pill ${view === 'groups' ? 'active' : ''}`} onClick={() => setView('groups')}>
+          小組完成度
+        </button>
+      </div>
+
+      <Legend courses={courses} />
+
+      {view === 'records' ? (
+        visibleRows.length === 0 ? (
+          <p className="hint" style={{ marginTop: 12 }}>沒有資料。</p>
+        ) : (
+          <div className="table-scroll">
+            <table className="admin-table compact">
+              <thead>
+                <tr>
+                  <th>學員代碼</th>
+                  <th>姓名</th>
+                  <th>母班</th>
+                  <th>大組</th>
+                  <th>小組</th>
+                  <th>身份</th>
+                  {courses.map((c, i) => (
+                    <th key={c.courseId} className="course-col" title={c.title}>
+                      {codeOf(i)}
+                    </th>
+                  ))}
+                  <th>完課數</th>
+                  <th>時數(分)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.slice(0, 300).map((r) => (
+                  <tr key={r.studentId}>
+                    <td className="mono">{r.studentId}</td>
+                    <td>
+                      <strong>{r.name}</strong>
+                    </td>
+                    <td>{r.classroom}</td>
+                    <td>{r.groupLarge}</td>
+                    <td>{r.groupSmall}</td>
+                    <td>{r.role}</td>
+                    {courses.map((c) => (
+                      <td key={c.courseId} className="mark-cell">
+                        {r.cells[c.courseId] || ''}
+                      </td>
+                    ))}
+                    <td className="mono">{r.doneCount}</td>
+                    <td className="mono">{r.minutes}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {visibleRows.length > 300 && <p className="hint">畫面只顯示前 300 筆，匯出會包含全部。</p>}
+          </div>
+        )
+      ) : groups.length === 0 ? (
+        <p className="hint" style={{ marginTop: 12 }}>沒有資料。</p>
+      ) : (
         <>
-          <h3 style={{ marginTop: 10, fontSize: 14 }}>小組完成度</h3>
           <div className="table-scroll">
             <table className="admin-table compact">
               <thead>
@@ -233,9 +318,9 @@ function SeriesSection({
                   <th>大組</th>
                   <th>小組</th>
                   <th>人數</th>
-                  {courses.map((c) => (
-                    <th key={c.courseId} style={{ whiteSpace: 'normal', minWidth: 90 }} title={c.title}>
-                      {c.title}
+                  {courses.map((c, i) => (
+                    <th key={c.courseId} className="course-col" title={c.title}>
+                      {codeOf(i)}
                     </th>
                   ))}
                   <th>總完成率</th>
@@ -263,55 +348,6 @@ function SeriesSection({
           </p>
         </>
       )}
-
-      <h3 style={{ marginTop: 14, fontSize: 14 }}>學習記錄</h3>
-      {visibleRows.length === 0 ? (
-        <p className="hint">沒有資料。</p>
-      ) : (
-        <div className="table-scroll">
-          <table className="admin-table compact">
-            <thead>
-              <tr>
-                <th>學員代碼</th>
-                <th>姓名</th>
-                <th>母班</th>
-                <th>大組</th>
-                <th>小組</th>
-                <th>身份</th>
-                {courses.map((c) => (
-                  <th key={c.courseId} style={{ whiteSpace: 'normal', minWidth: 90 }} title={c.title}>
-                    {c.title}
-                  </th>
-                ))}
-                <th>完課數</th>
-                <th>時數(分)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRows.slice(0, 300).map((r) => (
-                <tr key={r.studentId}>
-                  <td className="mono">{r.studentId}</td>
-                  <td>
-                    <strong>{r.name}</strong>
-                  </td>
-                  <td>{r.classroom}</td>
-                  <td>{r.groupLarge}</td>
-                  <td>{r.groupSmall}</td>
-                  <td>{r.role}</td>
-                  {courses.map((c) => (
-                    <td key={c.courseId} className="mark-cell">
-                      {r.cells[c.courseId] || ''}
-                    </td>
-                  ))}
-                  <td className="mono">{r.doneCount}</td>
-                  <td className="mono">{r.minutes}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {visibleRows.length > 300 && <p className="hint">畫面只顯示前 300 筆，匯出會包含全部。</p>}
-        </div>
-      )}
     </div>
   );
 }
@@ -330,6 +366,7 @@ export default function RecordTab({ profile, series }: Props) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [records, setRecords] = useState<StudentRecord[] | null>(null);
   const [onlyRecorded, setOnlyRecorded] = useState(false);
+  const [activeSeriesId, setActiveSeriesId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -365,7 +402,7 @@ export default function RecordTab({ profile, series }: Props) {
     setRecords(null);
   }, [region]);
 
-  /** 依系列分區：只顯示有課程的系列；學員只列出有參加該系列的人 */
+  /** 依系列分區：只保留有上架課程的系列；學員只列出有參加該系列的人 */
   const sections = useMemo<Section[]>(() => {
     if (!records) return [];
     const out: Section[] = [];
@@ -383,6 +420,8 @@ export default function RecordTab({ profile, series }: Props) {
     }
     return out;
   }, [records, courses, series]);
+
+  const active = sections.find((s) => s.series.seriesId === activeSeriesId) ?? sections[0] ?? null;
 
   return (
     <div className="admin-home">
@@ -423,7 +462,7 @@ export default function RecordTab({ profile, series }: Props) {
       ) : (
         <>
           <div className="panel" style={{ marginBottom: 16 }}>
-            <div className="row-gap">
+            <div className="row-gap" style={{ justifyContent: 'space-between' }}>
               <span className="hint">
                 {region}・學員 {records?.length ?? 0} 人・系列 {sections.length} 個
               </span>
@@ -446,14 +485,25 @@ export default function RecordTab({ profile, series }: Props) {
               <p>這個區域目前沒有可檢視的系列課程。</p>
             </div>
           ) : (
-            sections.map((sec) => (
-              <SeriesSection
-                key={sec.series.seriesId}
-                section={sec}
-                region={region}
-                onlyRecorded={onlyRecorded}
-              />
-            ))
+            <>
+              <div className="pill-group" role="tablist" aria-label="系列">
+                {sections.map((sec) => (
+                  <button
+                    key={sec.series.seriesId}
+                    className={`pill ${active?.series.seriesId === sec.series.seriesId ? 'active' : ''}`}
+                    onClick={() => setActiveSeriesId(sec.series.seriesId)}
+                  >
+                    {sec.series.name}
+                    <span className="pill-count">{sec.records.length}</span>
+                  </button>
+                ))}
+              </div>
+              {active && (
+                <div className="panel" style={{ marginTop: 14 }}>
+                  <SeriesSection key={active.series.seriesId} section={active} region={region} onlyRecorded={onlyRecorded} />
+                </div>
+              )}
+            </>
           )}
         </>
       )}
