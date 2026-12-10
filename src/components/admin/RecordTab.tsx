@@ -248,11 +248,19 @@ function SeriesSection({
         </div>
       </div>
 
-      <div className="pill-group" role="tablist" aria-label="檢視">
-        <button className={`pill ${view === 'records' ? 'active' : ''}`} onClick={() => setView('records')}>
+      <div className="pill-group" role="group" aria-label="檢視">
+        <button
+          className={`pill ${view === 'records' ? 'active' : ''}`}
+          aria-pressed={view === 'records'}
+          onClick={() => setView('records')}
+        >
           學習記錄
         </button>
-        <button className={`pill ${view === 'groups' ? 'active' : ''}`} onClick={() => setView('groups')}>
+        <button
+          className={`pill ${view === 'groups' ? 'active' : ''}`}
+          aria-pressed={view === 'groups'}
+          onClick={() => setView('groups')}
+        >
           小組完成度
         </button>
       </div>
@@ -261,7 +269,7 @@ function SeriesSection({
 
       {view === 'records' ? (
         visibleRows.length === 0 ? (
-          <p className="hint" style={{ marginTop: 12 }}>沒有資料。</p>
+          <p className="hint mt-12">沒有資料。</p>
         ) : (
           <div className="table-scroll">
             <table className="admin-table compact">
@@ -308,7 +316,7 @@ function SeriesSection({
           </div>
         )
       ) : groups.length === 0 ? (
-        <p className="hint" style={{ marginTop: 12 }}>沒有資料。</p>
+        <p className="hint mt-12">沒有資料。</p>
       ) : (
         <>
           <div className="table-scroll">
@@ -343,7 +351,7 @@ function SeriesSection({
               </tbody>
             </table>
           </div>
-          <p className="hint" style={{ marginTop: 6 }}>
+          <p className="hint mt-8">
             完成率＝該組「已完課人數 ÷ 人數」；總完成率＝該組所有（人×課）中完課的比率。
           </p>
         </>
@@ -461,7 +469,7 @@ export default function RecordTab({ profile, series }: Props) {
         </div>
       ) : (
         <>
-          <div className="panel" style={{ marginBottom: 16 }}>
+          <div className="panel mb-16">
             <div className="row-gap" style={{ justifyContent: 'space-between' }}>
               <span className="hint">
                 {region}・學員 {records?.length ?? 0} 人・系列 {sections.length} 個
@@ -475,7 +483,7 @@ export default function RecordTab({ profile, series }: Props) {
                 <span>只列有紀錄的學員</span>
               </label>
             </div>
-            {error && <p className="form-error" style={{ marginTop: 8 }}>{error}</p>}
+            {error && <p className="form-error mt-8">{error}</p>}
           </div>
 
           {records === null ? (
@@ -486,11 +494,12 @@ export default function RecordTab({ profile, series }: Props) {
             </div>
           ) : (
             <>
-              <div className="pill-group" role="tablist" aria-label="系列">
+              <div className="pill-group" role="group" aria-label="系列">
                 {sections.map((sec) => (
                   <button
                     key={sec.series.seriesId}
                     className={`pill ${active?.series.seriesId === sec.series.seriesId ? 'active' : ''}`}
+                    aria-pressed={active?.series.seriesId === sec.series.seriesId}
                     onClick={() => setActiveSeriesId(sec.series.seriesId)}
                   >
                     {sec.series.name}
@@ -499,7 +508,7 @@ export default function RecordTab({ profile, series }: Props) {
                 ))}
               </div>
               {active && (
-                <div className="panel" style={{ marginTop: 14 }}>
+                <div className="panel mt-12">
                   <SeriesSection key={active.series.seriesId} section={active} region={region} onlyRecorded={onlyRecorded} />
                 </div>
               )}

@@ -47,7 +47,16 @@ export default function SegmentList({
             >
               <div className="segment-main">
                 <span className="segment-state" aria-hidden="true">
-                  {isPassed ? <IconCheck /> : isLocked ? <IconLock /> : <IconPlay size={12} />}
+                  {isPassed ? (
+                    <IconCheck size={16} />
+                  ) : isLocked ? (
+                    <IconLock size={16} />
+                  ) : (
+                    <IconPlay size={16} />
+                  )}
+                </span>
+                <span className="sr-only">
+                  {isPassed ? '已通過' : isLocked ? '尚未解鎖' : '目前段落'}
                 </span>
                 <div>
                   <p className="segment-title">{seg.title}</p>

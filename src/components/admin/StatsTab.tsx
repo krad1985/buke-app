@@ -135,8 +135,8 @@ export default function StatsTab({ canRecompute }: { canRecompute: boolean }) {
           <p className="hint">統計時間：{fmtDate(stats.generatedAt)}（每 60 分鐘自動更新）</p>
 
           {card && (
-            <div className="panel" style={{ marginTop: 12 }}>
-              <h3 style={{ marginBottom: 10 }}>{card.label}</h3>
+            <div className="panel mt-12">
+              <h3 className="mb-12">{card.label}</h3>
               <div className="stat-grid">
                 <div className="stat-card">
                   <span className="hint">學員數</span>
@@ -158,7 +158,7 @@ export default function StatsTab({ canRecompute }: { canRecompute: boolean }) {
                   <span className="hint">進行中</span>
                   <strong className="stat-num">{card.inProgress}</strong>
                 </div>
-                <div className="stat-card">
+                <div className="stat-card primary">
                   <span className="hint">完課率</span>
                   <strong className="stat-num">{pct(card.rate)}</strong>
                 </div>
@@ -167,18 +167,18 @@ export default function StatsTab({ canRecompute }: { canRecompute: boolean }) {
           )}
 
           {!seriesId && seriesRows.length > 0 && (
-            <div className="panel" style={{ marginTop: 16 }}>
+            <div className="panel mt-16">
               <h3>各系列</h3>
               <div className="table-scroll">
                 <table className="admin-table compact">
                   <thead>
                     <tr>
                       <th>系列</th>
-                      <th>學員</th>
-                      <th>應完課</th>
-                      <th>已完課</th>
-                      <th>進行中</th>
-                      <th>完課率</th>
+                      <th className="ta-right">學員</th>
+                      <th className="ta-right">應完課</th>
+                      <th className="ta-right">已完課</th>
+                      <th className="ta-right">進行中</th>
+                      <th className="ta-right">完課率</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -198,7 +198,7 @@ export default function StatsTab({ canRecompute }: { canRecompute: boolean }) {
             </div>
           )}
 
-          <div className="panel" style={{ marginTop: 16 }}>
+          <div className="panel mt-16">
             <h3>各課程</h3>
             <div className="table-scroll">
               <table className="admin-table compact">
@@ -207,11 +207,11 @@ export default function StatsTab({ canRecompute }: { canRecompute: boolean }) {
                     <th>代號</th>
                     <th>系列</th>
                     <th>課程</th>
-                    <th>應完課</th>
-                    <th>已完課</th>
-                    <th>進行中</th>
-                    <th>完課率</th>
-                    <th>觀看時數（分）</th>
+                    <th className="ta-right">應完課</th>
+                    <th className="ta-right">已完課</th>
+                    <th className="ta-right">進行中</th>
+                    <th className="ta-right">完課率</th>
+                    <th className="ta-right">觀看時數（分）</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -237,14 +237,14 @@ export default function StatsTab({ canRecompute }: { canRecompute: boolean }) {
             </div>
           </div>
 
-          <div className="panel" style={{ marginTop: 16 }}>
+          <div className="panel mt-16">
             <h3>各區域（完課率）</h3>
             <div className="table-scroll">
               <table className="admin-table compact">
                 <thead>
                   <tr>
                     <th>區域</th>
-                    <th>學員</th>
+                    <th className="ta-right">學員</th>
                     <th>{seriesId ? '系列完課率' : '總完課率'}</th>
                     {courseRows.map(([id], i) => (
                       <th key={id} className="course-col" title={courseRows[i][1].title}>
@@ -287,7 +287,7 @@ export default function StatsTab({ canRecompute }: { canRecompute: boolean }) {
                 </tbody>
               </table>
             </div>
-            <p className="hint" style={{ marginTop: 8 }}>
+            <p className="hint mt-8">
               完課率＝已完課人次 ÷ 應完課人次；只計算已上架課程，並依學員所屬系列計算應完課人次。
             </p>
           </div>

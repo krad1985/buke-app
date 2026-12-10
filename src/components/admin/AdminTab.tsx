@@ -138,7 +138,7 @@ export default function AdminTab({ profile, series }: Props) {
       {ok && <p className="form-ok">{ok}</p>}
 
       {isSuper && extraDocs.length > 0 && (
-        <div className="panel" style={{ marginBottom: 16 }}>
+        <div className="panel mb-16">
           <h3>追加權限申請</h3>
           <div className="table-scroll">
             <table className="admin-table">
@@ -198,7 +198,7 @@ export default function AdminTab({ profile, series }: Props) {
       )}
 
       {pendingVisible.length > 0 && (
-        <div className="panel" style={{ marginBottom: 16 }}>
+        <div className="panel mb-16">
           <h3>待核准申請（{pendingVisible.length}）</h3>
           <div className="table-scroll">
             <table className="admin-table">
@@ -360,7 +360,7 @@ export default function AdminTab({ profile, series }: Props) {
         )}
       </div>
 
-      <div className="panel" style={{ marginTop: 16 }}>
+      <div className="panel mt-16">
         <h3>{isSuper ? '新增管理員' : '新增教室窗口'}</h3>
         <form onSubmit={submit} className="form-grid">
           <label className="field">

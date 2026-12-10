@@ -135,7 +135,7 @@ export default function AdminApp() {
             {profile.request.note ? `｜${profile.request.note}` : ''}
           </p>
         )}
-        <p style={{ marginTop: 16 }}>
+        <p className="mt-16">
           <button className="btn" onClick={() => void logoutAdmin()}>
             登出
           </button>
@@ -151,14 +151,20 @@ export default function AdminApp() {
   return (
     <div className="admin-shell">
       <div className="admin-bar">
-        <nav className="tabs">
+        <p className="admin-bar-title">管理後台</p>
+        <nav className="tabs" aria-label="管理後台">
           {tabs.map((id) => (
-            <button key={id} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>
+            <button
+              key={id}
+              className={`tab ${tab === id ? 'active' : ''}`}
+              aria-current={tab === id ? 'page' : undefined}
+              onClick={() => setTab(id)}
+            >
               {TAB_LABELS[id]}
             </button>
           ))}
         </nav>
-        <div className="row-gap">
+        <div className="row-gap admin-account">
           <span className="hint">{profile.email || profile.name}</span>
           {options.length > 1 ? (
             <select
@@ -193,7 +199,7 @@ export default function AdminApp() {
       </div>
 
       {reqOpen && (
-        <div className="panel" style={{ marginBottom: 16 }}>
+        <div className="panel mb-16">
           <ExtraRequestForm
             profile={profile}
             series={series}

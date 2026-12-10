@@ -82,9 +82,9 @@ export default function HqSettings() {
           : '已停用（可到「管理員」頁面重新啟用）';
 
   return (
-    <div className="panel" style={{ marginTop: 16 }}>
+    <div className="panel mt-16">
       <h3>總部／指導法師（HQ）登入</h3>
-      <p className="hint" style={{ marginTop: 6 }}>
+      <p className="hint mt-8">
         HQ 為共用帳號，以短碼登入。可看全部區域的學習紀錄與統計、課程的題目與正解；
         不能編輯課程、名單或權限，也看不到電話。
       </p>
@@ -98,7 +98,7 @@ export default function HqSettings() {
         </ul>
       )}
 
-      <div className="row-gap" style={{ marginTop: 12 }}>
+      <div className="row-gap mt-12">
         <input
           className="input"
           style={{ width: 200 }}
@@ -112,12 +112,12 @@ export default function HqSettings() {
           {busy ? '更換中…' : '更換短碼'}
         </button>
       </div>
-      {message && <p className="form-ok" style={{ marginTop: 8 }}>{message}</p>}
-      {error && <p className="form-error" style={{ marginTop: 8 }}>{error}</p>}
+      {message && <p className="form-ok mt-8">{message}</p>}
+      {error && <p className="form-error mt-8">{error}</p>}
 
-      <h3 style={{ marginTop: 18 }}>HQ 登入紀錄（最近 30 筆）</h3>
+      <h3 className="mt-16">HQ 登入紀錄（最近 30 筆）</h3>
       {logs.length === 0 ? (
-        <p className="hint" style={{ marginTop: 6 }}>尚無紀錄。</p>
+        <p className="hint mt-8">尚無紀錄。</p>
       ) : (
         <div className="table-scroll">
           <table className="admin-table compact">

@@ -165,7 +165,7 @@ export default function App() {
             </button>
           </span>
         ) : (
-          <span className="anon-badge">未登入・進度不記錄</span>
+          <span className="anon-badge">訪客・進度不記錄</span>
         )}
         {route.view !== 'admin' && (
           <a className="admin-link" href="#/admin" title="管理後台">
@@ -198,7 +198,7 @@ export default function App() {
           ) : (
             <div className="panel">
               <p>找不到這門課程，可能已被刪除或連結有誤。</p>
-              <p style={{ marginTop: 10 }}>
+              <p className="mt-12">
                 <button className="btn small" onClick={close}>
                   回課程列表
                 </button>
@@ -208,7 +208,7 @@ export default function App() {
         ) : (
           <>
             {!student && (
-              <div className="notice warn" style={{ marginBottom: 16 }}>
+              <div className="notice warn mb-16">
                 訪客模式，不記錄進度。
                 <button className="link-btn" onClick={handleSwitchStudent}>
                   輸入手機號碼
@@ -216,9 +216,9 @@ export default function App() {
               </div>
             )}
             {loadError && (
-              <div className="notice warn" style={{ marginBottom: 16 }}>
+              <div className="notice warn mb-16">
                 <p>{loadError}</p>
-                <p style={{ marginTop: 8 }}>
+                <p className="mt-8">
                   <button className="btn small" onClick={reloadCourses}>
                     重新載入
                   </button>

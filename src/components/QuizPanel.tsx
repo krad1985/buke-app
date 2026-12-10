@@ -78,7 +78,7 @@ export default function QuizPanel({
                 <span className="q-index">{qi + 1}</span>
                 <span>
                   {q.prompt}
-                  {multiple && <em className="q-tag">多選</em>}
+                  {multiple && <span className="q-tag">多選</span>}
                 </span>
               </div>
 
@@ -105,6 +105,7 @@ export default function QuizPanel({
                         .join(' ')}
                       onClick={() => toggle(q.qid, opt.key, multiple)}
                       disabled={!!result}
+                      aria-pressed={isSelected}
                     >
                       <span className="opt-key">{opt.key}</span>
                       <span className="opt-text">{opt.text}</span>

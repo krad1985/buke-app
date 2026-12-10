@@ -55,7 +55,7 @@ export default function SettingsTab() {
         {error && <p className="form-error">{error}</p>}
       </div>
 
-      <div className="panel" style={{ marginTop: 16 }}>
+      <div className="panel mt-16">
         <h3>補齊名單資料</h3>
         <p className="hint">
           舊名單補上「教室索引」與「公開投影」（不含電話）。換版後學員端讀的是公開投影，
@@ -78,7 +78,7 @@ export default function SettingsTab() {
           執行補齊
         </button>
 
-        <p className="hint" style={{ marginTop: 16 }}>
+        <p className="hint mt-16">
           舊的管理員帳號缺少「區域／教室索引」，教室窗口會讀不到名單。按一次重建即可。
         </p>
         <button

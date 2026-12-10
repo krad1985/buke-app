@@ -526,6 +526,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
             <button
               key={v}
               className={`ts-btn ${textSize === v ? 'active' : ''}`}
+              aria-pressed={textSize === v}
               onClick={() => {
                 setTextSize(v);
                 localStorage.setItem('buke.textSize', v);
@@ -726,7 +727,9 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
                       <span className="peers-bar">
                         <span
                           className="peers-fill"
-                          style={{ width: `${p.total ? (p.passed / p.total) * 100 : 0}%` }}
+                          style={{
+                            transform: `scaleX(${p.total ? p.passed / p.total : 0})`,
+                          }}
                         />
                       </span>
                       <span className="mono">

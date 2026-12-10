@@ -39,21 +39,28 @@ export default function StudentGate({ onBound, onSkip, allowGuest }: Props) {
   return (
     <div className="gate">
       <div className="panel gate-card">
-        <h1>請輸入學員代碼或手機</h1>
+        <h1>開始上課</h1>
+        <p className="hint">輸入學員代碼或手機，學習進度會記錄在你的名下。</p>
         <form onSubmit={submit} className="login-form">
           <label className="field">
             <span>學員代碼／手機</span>
             <input
               className="input mono"
               autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
               placeholder="TW00100001 或 0912345678"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
           </label>
-          {error && <p className="form-error">{error}</p>}
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
           <button className="btn primary" type="submit" disabled={busy}>
-            {busy ? '查詢中…' : '開始上課'}
+            {busy ? '查詢中…' : '進入課程'}
           </button>
         </form>
         {allowGuest && (

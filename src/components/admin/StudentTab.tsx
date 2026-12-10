@@ -359,7 +359,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
             </div>
 
             {series.length > 0 && (
-              <label className="field inline" style={{ marginBottom: 10 }}>
+              <label className="field inline mb-12">
                 <span>加入系列</span>
                 <select
                   className="select"
@@ -441,7 +441,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
               </div>
             )}
 
-            <div className="row-gap" style={{ marginTop: 12 }}>
+            <div className="row-gap mt-12">
               <button
                 className="btn primary"
                 onClick={handleImport}
@@ -470,7 +470,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
           </div>
 
           {editing && (
-            <div className="panel" style={{ marginTop: 16 }}>
+            <div className="panel mt-16">
               <div className="section-head">
                 <h3>
                   編輯 {editing.name}
@@ -588,7 +588,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
             </div>
           )}
 
-          <div className="panel" style={{ marginTop: 16 }}>
+          <div className="panel mt-16">
             <div className="section-head">
               <h3>
                 {region}（{filtered.length} 人）

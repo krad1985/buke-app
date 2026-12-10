@@ -89,7 +89,7 @@ export default function SeriesTab({ series, onChanged }: Props) {
         )}
       </div>
 
-      <div className="panel" style={{ marginTop: 16 }}>
+      <div className="panel mt-16">
         <h3>新增系列</h3>
         <form onSubmit={add} className="form-grid">
           <label className="field">

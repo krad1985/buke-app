@@ -83,12 +83,12 @@ export default function CourseViewTab() {
           {current && (
             <div className="panel course-view-detail">
               <h3>{current.title}</h3>
-              <p className="hint" style={{ marginTop: 6 }}>
+              <p className="hint mt-8">
                 系列：{seriesName(current.seriesId)}　｜　狀態：{current.isPublished ? '已上架' : '未上架'}　｜　講師：
                 {current.teacher || '未填'}
               </p>
-              {current.description && <p style={{ marginTop: 8 }}>{current.description}</p>}
-              <p className="hint" style={{ marginTop: 8 }}>
+              {current.description && <p className="mt-8">{current.description}</p>}
+              <p className="hint mt-8">
                 影片：{current.videoProvider === 'vimeo' ? 'Vimeo' : 'YouTube'} {current.videoId || '（未設定）'}
                 {videoUrl(current) && (
                   <>
@@ -101,7 +101,7 @@ export default function CourseViewTab() {
                 　｜　可重看：{current.allowRewatch ? '是' : '否'}　｜　自由跳段：{current.freeNavigation ? '是' : '否'}
               </p>
 
-              <h3 style={{ marginTop: 20 }}>段落與測驗</h3>
+              <h3 className="mt-20">段落與測驗</h3>
               {current.segments.length === 0 && <p className="hint">尚未設定段落。</p>}
               <div className="hv-segments">
                 {current.segments.map((seg) => (
