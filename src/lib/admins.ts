@@ -50,7 +50,7 @@ const scopesOf = (grants: AdminGrant[] | Omit<AdminGrant, 'id'>[]) => {
 
 /** 寫入 Firestore 前清掉 undefined 與不屬於該角色的欄位 */
 function cleanGrant<T extends Omit<AdminGrant, 'id'>>(grant: T): T {
-  const out = { ...grant };
+  const out = { ...grant, region: grant.region.trim(), classroom: grant.classroom.trim() };
   if (out.role === 'series') delete out.recordSeriesIds;
   if (out.recordSeriesIds === undefined) delete out.recordSeriesIds;
   return out;
@@ -277,7 +277,7 @@ export async function registerAdmin(
     classroomScopes: [],
     enabled: false,
     pending: true,
-    request,
+    request: { ...request, region: request.region.trim(), classroom: request.classroom.trim() },
     createdAt: Date.now(),
   };
   try {

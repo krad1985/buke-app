@@ -128,14 +128,43 @@ function normalizeStudent(s: Student): Student {
   };
 }
 
+/**
+ * 教室窗口可見的學員：母班行政組織與窗口教室相同，
+ * 或由同一個教室窗口加入（加入來源相同）。
+ */
+export function isVisibleToClassroom(student: Student, classroom: string): boolean {
+  return student.classroom === classroom || student.addedByClassroom === classroom;
+}
+
 export async function listStudentsInRegion(region: string, classroom?: string): Promise<Student[]> {
   const base = collection(db, 'regions', region, 'students');
-  const snap = await getDocs(
-    classroom ? query(base, where('classroomKey', '==', classroomKeyOf(region, classroom))) : base
+  if (!classroom) {
+    const snap = await getDocs(base);
+    return snap.docs
+      .map((d) => normalizeStudent({ ...(d.data() as Student), studentId: d.id, region }))
+      .sort((a, b) => a.studentId.localeCompare(b.studentId));
+  }
+  const key = classroomKeyOf(region, classroom);
+  const [byClassroom, byAddedBy] = await Promise.all([
+    getDocs(query(base, where('classroomKey', '==', key))),
+    getDocs(query(base, where('addedByClassroomKey', '==', key))),
+  ]);
+  const byId = new Map<string, Student>();
+  for (const snap of [byClassroom, byAddedBy]) {
+    for (const d of snap.docs) {
+      byId.set(d.id, normalizeStudent({ ...(d.data() as Student), studentId: d.id, region }));
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.studentId.localeCompare(b.studentId));
+}
+
+/** 某區域既有名單出現過的母班行政組織（建立教室窗口時對應選擇用） */
+export async function listClassroomNames(region: string): Promise<string[]> {
+  if (!region) return [];
+  const students = await listPublicStudentsInRegion(region);
+  return [...new Set(students.map((s) => s.classroom).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b)
   );
-  return snap.docs
-    .map((d) => normalizeStudent({ ...(d.data() as Student), studentId: d.id, region }))
-    .sort((a, b) => a.studentId.localeCompare(b.studentId));
 }
 
 /** 學員端用：讀公開投影（不含電話） */
@@ -150,6 +179,10 @@ export async function saveStudent(student: Student, previousPhone?: string): Pro
   await setDoc(studentDoc(student.region, student.studentId), {
     ...student,
     classroomKey: classroomKeyOf(student.region, student.classroom),
+    addedByClassroom: student.addedByClassroom ?? '',
+    addedByClassroomKey: student.addedByClassroom
+      ? classroomKeyOf(student.region, student.addedByClassroom)
+      : '',
     updatedAt: Date.now(),
   });
   await setDoc(
@@ -380,7 +413,7 @@ export interface ImportResult {
 export interface ImportOptions {
   /** 指定系列（會被加入學員的 seriesIds，不覆蓋既有系列） */
   seriesId?: string;
-  /** 教室窗口匯入時鎖定教室 */
+  /** 教室窗口匯入時記錄加入來源（母班照檔案保留，不覆寫） */
   classroom?: string;
 }
 
@@ -402,6 +435,7 @@ export async function importRoster(
     const batch = writeBatch(db);
     for (const [studentId, row] of entries.slice(i, i + 200)) {
       const index = { region, name: row.name, studentId };
+      const motherClass = row.classroom || options.classroom || '';
       batch.set(
         studentDoc(region, studentId),
         {
@@ -409,8 +443,14 @@ export async function importRoster(
           name: row.name,
           phone: row.phone || '',
           region,
-          classroom: options.classroom || row.classroom,
-          classroomKey: classroomKeyOf(region, options.classroom || row.classroom),
+          classroom: motherClass,
+          classroomKey: classroomKeyOf(region, motherClass),
+          ...(options.classroom
+            ? {
+                addedByClassroom: options.classroom,
+                addedByClassroomKey: classroomKeyOf(region, options.classroom),
+              }
+            : {}),
           groupLarge: row.groupLarge,
           groupSmall: row.groupSmall,
           role: row.role,
@@ -431,7 +471,7 @@ export async function importRoster(
             studentId,
             name: row.name,
             region,
-            classroom: options.classroom || row.classroom,
+            classroom: motherClass,
             groupLarge: row.groupLarge,
             groupSmall: row.groupSmall,
             role: row.role,

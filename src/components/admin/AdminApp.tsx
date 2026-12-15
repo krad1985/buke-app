@@ -9,6 +9,7 @@ import SettingsTab from './SettingsTab';
 import StudentTab from './StudentTab';
 import StatsTab from './StatsTab';
 import CourseViewTab from './CourseViewTab';
+import ClassroomNameInput from './ClassroomNameInput';
 import { setAuditOwner } from '../../lib/audit';
 import { applyActive, loadProfile, logoutAdmin, roleLabel, submitExtraRequest, watchAuth } from '../../lib/admins';
 import { listSeries } from '../../lib/series';
@@ -325,7 +326,7 @@ function ExtraRequestForm({
         {role === "classroom" && (
           <label className="field">
             <span>教室</span>
-            <input className="input" value={classroom} onChange={(e) => setClassroom(e.target.value)} />
+            <ClassroomNameInput region={region} value={classroom} onChange={setClassroom} />
           </label>
         )}
         {role === "series" && (

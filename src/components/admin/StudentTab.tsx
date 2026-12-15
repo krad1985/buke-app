@@ -7,6 +7,7 @@ import {
   deleteStudent,
   deleteStudents,
   importRoster,
+  isVisibleToClassroom,
   listStudentsInRegion,
   parseRosterFile,
   parseRosterText,
@@ -55,7 +56,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
         setStudents([]);
         setError('讀取名單失敗：' + (e as Error).message);
       });
-  }, [region]);
+  }, [region, fixedClassroom]);
 
   useEffect(() => {
     reload();
@@ -142,7 +143,8 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
   };
 
   const filterByClassroom = useCallback(
-    (list: Student[]) => (fixedClassroom ? list.filter((s) => s.classroom === fixedClassroom) : list),
+    (list: Student[]) =>
+      fixedClassroom ? list.filter((s) => isVisibleToClassroom(s, fixedClassroom)) : list,
     [fixedClassroom]
   );
 
@@ -291,7 +293,18 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     setError(null);
     try {
       const original = students?.find((s) => s.studentId === editing.studentId);
-      await saveStudent({ ...editing, seriesIds: editing.seriesIds ?? [] }, original?.phone);
+      // 總管理員／區域窗口改母班＝重新對應，清除舊的加入來源，避免舊窗口仍看得到
+      const motherChanged = original && editing.classroom !== original.classroom;
+      await saveStudent(
+        {
+          ...editing,
+          seriesIds: editing.seriesIds ?? [],
+          ...(motherChanged && !fixedClassroom
+            ? { addedByClassroom: '', addedByClassroomKey: '' }
+            : {}),
+        },
+        original?.phone
+      );
       setEditing(null);
       reload();
     } catch (e) {
@@ -508,7 +521,11 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                     className="input"
                     value={editing.classroom}
                     onChange={(e) => setEditing({ ...editing, classroom: e.target.value })}
+                    disabled={!!fixedClassroom}
                   />
+                  {!!fixedClassroom && (
+                    <span className="hint">母班由區域窗口維護，教室窗口不能更改。</span>
+                  )}
                 </label>
                 <label className="field">
                   <span>大組</span>

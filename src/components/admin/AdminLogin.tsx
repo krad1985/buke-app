@@ -3,6 +3,7 @@ import { authMessage, loadProfile, loginAdmin, registerAdmin } from '../../lib/a
 import { hqLogin } from '../../lib/hq';
 import { listSeries } from '../../lib/series';
 import { REGIONS } from '../../lib/regions';
+import ClassroomNameInput from './ClassroomNameInput';
 import type { AdminProfile, AdminRequest, Series } from '../../types';
 
 export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfile) => void }) {
@@ -140,11 +141,10 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
             {request.role === 'classroom' && (
               <label className="field">
                 <span>教室</span>
-                <input
-                  className="input"
+                <ClassroomNameInput
+                  region={request.region}
                   value={request.classroom}
-                  onChange={(e) => setRequest({ ...request, classroom: e.target.value })}
-                  placeholder="例：嘉義"
+                  onChange={(v) => setRequest({ ...request, classroom: v })}
                 />
               </label>
             )}

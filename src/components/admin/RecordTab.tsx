@@ -2,7 +2,7 @@
 import { downloadCsv } from '../../lib/csv';
 import { segmentSeconds } from '../../lib/format';
 import { listAllCourses } from '../../lib/coursesRepo';
-import { listPublicStudentsInRegion, listStudentsInRegion } from '../../lib/roster';
+import { isVisibleToClassroom, listPublicStudentsInRegion, listStudentsInRegion } from '../../lib/roster';
 import { loadRegionRecords, type StudentRecord } from '../../lib/progressRepo';
 import { getPrefRegion, setPrefRegion } from '../../lib/adminPrefs';
 import { logEvent } from '../../lib/audit';
@@ -398,7 +398,7 @@ export default function RecordTab({ profile, series }: Props) {
           ? await listPublicStudentsInRegion(region)
           : await listStudentsInRegion(region, fixedClassroom || undefined);
       const scoped = fixedClassroom
-        ? students.filter((s) => s.classroom === fixedClassroom)
+        ? students.filter((s) => isVisibleToClassroom(s, fixedClassroom))
         : students;
       const loaded = await loadRegionRecords(region, scoped);
       if (loadSeq.current === seq) setRecords(loaded);

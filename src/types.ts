@@ -73,8 +73,12 @@ export interface Student {
   name: string;
   /** 手機（選填），可作為登入依據 */
   phone?: string;
-  /** 母班行政組織 */
+  /** 母班行政組織（名單上傳的母班，教室是地名式名稱） */
   classroom: string;
+  /** 加入來源：由哪個教室窗口匯入（教室名稱）；教室窗口看得到自己加入的學員 */
+  addedByClassroom?: string;
+  /** 加入來源索引，格式「區域/教室」（查詢與規則判斷用） */
+  addedByClassroomKey?: string;
   /** 大組 */
   groupLarge: string;
   /** 小組 */

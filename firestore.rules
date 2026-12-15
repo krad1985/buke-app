@@ -230,22 +230,34 @@ service cloud.firestore {
       allow write: if isEditor();
     }
 
+    // 教室窗口範圍：母班對應（classroomKey）或自己加入（addedByClassroomKey）任一符合
+    function inClassroomScope(data) {
+      return data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
+        || data.get('addedByClassroomKey', '') in myAdmin().get('classroomScopes', []);
+    }
+
     // 學員名單：只有編輯管理員可讀寫自己區／班（HQ 不開放）
     match /regions/{region}/students/{studentId} {
       allow get, list: if isEditor() && (
         isSuper()
         || isRegionManagerOf(region)
-        || resource.data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
+        || inClassroomScope(resource.data)
       );
-      allow create, update: if isEditor() && (
+      allow create: if isEditor() && (
         isSuper()
         || isRegionManagerOf(region)
-        || request.resource.data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
+        || inClassroomScope(request.resource.data)
+      );
+      // 編輯前後都必須在自己教室範圍內，不能把別人的學員改成自己的
+      allow update: if isEditor() && (
+        isSuper()
+        || isRegionManagerOf(region)
+        || (inClassroomScope(resource.data) && inClassroomScope(request.resource.data))
       );
       allow delete: if isEditor() && (
         isSuper()
         || isRegionManagerOf(region)
-        || resource.data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
+        || inClassroomScope(resource.data)
       );
     }
 

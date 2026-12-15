@@ -17,6 +17,7 @@ import {
   type ExtraRequestDoc,
 } from '../../lib/admins';
 import { REGIONS } from '../../lib/regions';
+import ClassroomNameInput from './ClassroomNameInput';
 import type { AdminGrant, AdminProfile, AdminRole, Series } from '../../types';
 
 interface Props {
@@ -675,11 +676,10 @@ function GrantFields({
       {grant.role === 'classroom' && (
         <label className="field">
           <span>教室</span>
-          <input
-            className="input"
+          <ClassroomNameInput
+            region={grant.region || lockedRegion}
             value={grant.classroom}
-            onChange={(e) => setGrant({ ...grant, classroom: e.target.value })}
-            placeholder="例：嘉義"
+            onChange={(v) => setGrant({ ...grant, classroom: v })}
           />
         </label>
       )}
