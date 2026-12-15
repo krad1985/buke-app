@@ -24,20 +24,44 @@ const adminRef = (uid: string) => doc(db, 'admins', uid);
 
 const rid = () => Math.random().toString(36).slice(2, 8);
 
-/** 由 grants 推導給規則用的兩個索引 */
-const scopesOf = (grants: Pick<AdminGrant, 'role' | 'region' | 'classroom'>[]) => ({
-  managedRegions: [...new Set(grants.map((g) => g.region).filter(Boolean))],
-  classroomScopes: grants
-    .filter((g) => g.role === 'classroom' && g.classroom)
-    .map((g) => g.region + '/' + g.classroom),
-});
+/** 由 grants 推導給規則用的索引 */
+const scopesOf = (grants: AdminGrant[] | Omit<AdminGrant, 'id'>[]) => {
+  const recordGrants = grants.filter((g) => g.role === 'region' || g.role === 'classroom');
+  const regionGrants = grants.filter((g) => g.role === 'region');
+  return {
+    // 只算區域窗口權限：教室窗口靠 classroomScopes，不能把教室所在區域當成可管理區域
+    managedRegions: [...new Set(regionGrants.map((g) => g.region).filter(Boolean))],
+    classroomScopes: grants
+      .filter((g) => g.role === 'classroom' && g.classroom)
+      .map((g) => g.region + '/' + g.classroom),
+    // 學習記錄系列上限（規則用）：任一區域／教室權限未設定＝全部（null）；
+    // 全部都指定時取聯集，區域窗口建立／編輯教室窗口不得超出此範圍。
+    recordSeriesIds:
+      recordGrants.length === 0 || recordGrants.some((g) => g.recordSeriesIds === undefined)
+        ? null
+        : [...new Set(recordGrants.flatMap((g) => g.recordSeriesIds ?? []))],
+    // 區域窗口身分的記錄上限（規則用）：只看區域權限，不被同帳號的教室權限放寬
+    regionRecordSeriesIds:
+      regionGrants.length === 0 || regionGrants.some((g) => g.recordSeriesIds === undefined)
+        ? null
+        : [...new Set(regionGrants.flatMap((g) => g.recordSeriesIds ?? []))],
+  };
+};
+
+/** 寫入 Firestore 前清掉 undefined 與不屬於該角色的欄位 */
+function cleanGrant<T extends Omit<AdminGrant, 'id'>>(grant: T): T {
+  const out = { ...grant };
+  if (out.role === 'series') delete out.recordSeriesIds;
+  if (out.recordSeriesIds === undefined) delete out.recordSeriesIds;
+  return out;
+}
 
 export function applyActive(profile: AdminProfile, activeGrantId: string | null): AdminProfile {
   if (profile.hq) {
-    return { ...profile, role: 'hq', region: '', classroom: '', seriesIds: [] };
+    return { ...profile, role: 'hq', region: '', classroom: '', seriesIds: [], recordSeriesIds: undefined };
   }
   if (profile.superAdmin && (activeGrantId === '__super' || !profile.grants.length)) {
-    return { ...profile, role: 'super', region: '', classroom: '', seriesIds: [] };
+    return { ...profile, role: 'super', region: '', classroom: '', seriesIds: [], recordSeriesIds: undefined };
   }
   const grant =
     profile.grants.find((g) => g.id === activeGrantId) ?? profile.grants[0] ?? null;
@@ -48,6 +72,7 @@ export function applyActive(profile: AdminProfile, activeGrantId: string | null)
       region: '',
       classroom: '',
       seriesIds: [],
+      recordSeriesIds: undefined,
     };
   }
   return {
@@ -56,6 +81,7 @@ export function applyActive(profile: AdminProfile, activeGrantId: string | null)
     region: grant.region,
     classroom: grant.classroom,
     seriesIds: grant.seriesIds,
+    recordSeriesIds: grant.role === 'series' ? undefined : grant.recordSeriesIds,
   };
 }
 
@@ -85,7 +111,7 @@ export function normalizeProfile(raw: Record<string, unknown>, activeGrantId: st
 
   const managedRegions = Array.isArray(raw.managedRegions)
     ? (raw.managedRegions as string[])
-    : [...new Set(grants.map((g) => g.region).filter(Boolean))];
+    : [...new Set(grants.filter((g) => g.role === 'region').map((g) => g.region).filter(Boolean))];
 
   const base: AdminProfile = {
     account: (raw.account as string) ?? '',
@@ -196,6 +222,13 @@ function validateGrant(grant: Omit<AdminGrant, 'id'>): void {
   if (grant.role === 'classroom' && !grant.classroom.trim()) {
     throw new Error('教室窗口必須指定教室。');
   }
+  if (
+    (grant.role === 'region' || grant.role === 'classroom') &&
+    grant.recordSeriesIds !== undefined &&
+    grant.recordSeriesIds.length === 0
+  ) {
+    throw new Error('請至少勾選一個可查看學習記錄的系列，或改選「全部系列」。');
+  }
 }
 
 export async function createAdmin(input: NewAdminInput): Promise<void> {
@@ -212,7 +245,7 @@ export async function createAdmin(input: NewAdminInput): Promise<void> {
     email: input.email.trim(),
     name: input.name.trim() || input.email.trim(),
     superAdmin: input.superAdmin,
-    grants: input.grants.map((g) => ({ ...g, id: rid() })),
+    grants: input.grants.map((g) => ({ ...cleanGrant(g), id: rid() })),
     ...scopesOf(input.grants),
     enabled: true,
     createdAt: Date.now(),
@@ -257,20 +290,25 @@ export async function registerAdmin(
 }
 
 /** 核准：把申請的範圍變成實際權限 */
-export async function approveAdmin(account: string): Promise<void> {
+export async function approveAdmin(
+  account: string,
+  /** 核准區域／教室窗口時設定的學習記錄系列範圍；undefined＝全部系列 */
+  recordSeriesIds?: string[]
+): Promise<void> {
   const snap = await getDoc(adminRef(account));
   if (!snap.exists()) throw new Error('查不到這個帳號。');
   const profile = normalizeProfile({ ...(snap.data() as Record<string, unknown>), account });
   const req = profile.request;
   if (!req) throw new Error('這筆申請沒有填寫權限範圍。');
 
-  const grant: AdminGrant = {
+  const grant: AdminGrant = cleanGrant({
     id: rid(),
     role: req.role,
     region: req.role === 'series' ? '' : req.region,
     classroom: req.role === 'classroom' ? req.classroom : '',
     seriesIds: req.role === 'series' ? req.seriesIds : [],
-  };
+    recordSeriesIds: req.role === 'series' ? undefined : recordSeriesIds,
+  });
   validateGrant(grant);
 
   await updateDoc(adminRef(account), {
@@ -302,29 +340,44 @@ export async function listAdmins(): Promise<AdminProfile[]> {
     .sort((a, b) => a.email.localeCompare(b.email));
 }
 
-/** 一次性：把 managedRegions / classroomScopes 補寫回管理員文件（舊資料沒有） */
-export async function repairAdminScopes(): Promise<number> {
-  const all = await listAdmins();
-  let n = 0;
-  for (const a of all) {
-    const scopes = scopesOf(a.grants);
-    await updateDoc(adminRef(a.account), { ...scopes, updatedAt: Date.now() });
-    n += 1;
-  }
-  return n;
-}
-
 export async function addGrant(account: string, grant: Omit<AdminGrant, 'id'>): Promise<void> {
   validateGrant(grant);
   const snap = await getDoc(adminRef(account));
   if (!snap.exists()) throw new Error('查不到這個帳號。');
   const profile = normalizeProfile({ ...(snap.data() as Record<string, unknown>), account });
+  const cleaned = cleanGrant(grant);
   await updateDoc(adminRef(account), {
-    grants: [...profile.grants, { ...grant, id: rid() }],
-    ...scopesOf([...profile.grants, grant]),
+    grants: [...profile.grants, { ...cleaned, id: rid() }],
+    ...scopesOf([...profile.grants, cleaned]),
     updatedAt: Date.now(),
   });
   logEvent({ action: 'admin.grant_add', target: profile.email, detail: { role: grant.role, region: grant.region, classroom: grant.classroom } });
+}
+
+/** 編輯既有權限（總管理員可改全部；區域窗口只能改自己區教室窗口的記錄系列範圍，規則把關） */
+export async function updateGrant(
+  account: string,
+  grantId: string,
+  grant: Omit<AdminGrant, 'id'>
+): Promise<void> {
+  validateGrant(grant);
+  const snap = await getDoc(adminRef(account));
+  if (!snap.exists()) throw new Error('查不到這個帳號。');
+  const profile = normalizeProfile({ ...(snap.data() as Record<string, unknown>), account });
+  if (!profile.grants.some((g) => g.id === grantId)) throw new Error('找不到這個權限。');
+  const grants = profile.grants.map((g) =>
+    g.id === grantId ? { ...cleanGrant(grant), id: grantId } : g
+  );
+  await updateDoc(adminRef(account), {
+    grants,
+    ...scopesOf(grants),
+    updatedAt: Date.now(),
+  });
+  logEvent({
+    action: 'admin.grant_update',
+    target: profile.email,
+    detail: { role: grant.role, region: grant.region, classroom: grant.classroom },
+  });
 }
 
 export async function removeGrant(account: string, grantId: string): Promise<void> {
@@ -386,7 +439,7 @@ export async function submitExtraRequest(
   validateGrant(req);
   const snap = await getDoc(reqRef(uid)).catch(() => null);
   const existing = (snap?.data() as { items?: ExtraRequest[] } | undefined)?.items ?? [];
-  const item: ExtraRequest = { ...req, id: rid(), at: Date.now() };
+  const item: ExtraRequest = { ...cleanGrant(req), id: rid(), at: Date.now() };
   await setDoc(reqRef(uid), { uid, email, name, items: [...existing, item] }, { merge: true });
 }
 
@@ -397,7 +450,11 @@ export async function listExtraRequests(): Promise<ExtraRequestDoc[]> {
     .filter((d) => Array.isArray(d.items) && d.items.length > 0);
 }
 
-export async function approveExtraRequest(uid: string, itemId: string): Promise<void> {
+export async function approveExtraRequest(
+  uid: string,
+  itemId: string,
+  recordSeriesIds?: string[]
+): Promise<void> {
   const snap = await getDoc(reqRef(uid));
   const items = (snap.data() as { items?: ExtraRequest[] } | undefined)?.items ?? [];
   const item = items.find((i) => i.id === itemId);
@@ -407,6 +464,7 @@ export async function approveExtraRequest(uid: string, itemId: string): Promise<
     region: item.region,
     classroom: item.classroom,
     seriesIds: item.seriesIds,
+    recordSeriesIds: item.role === 'series' ? undefined : recordSeriesIds,
   });
   await setDoc(reqRef(uid), { items: items.filter((i) => i.id !== itemId) }, { merge: true });
 }

@@ -114,6 +114,17 @@ export default function AdminApp() {
     [series, profile]
   );
 
+  /** 學習記錄可看的系列：區域／教室窗口依權限設定收窄，未設定＝全部 */
+  const recordSeries = useMemo(
+    () =>
+      profile &&
+      (profile.role === 'region' || profile.role === 'classroom') &&
+      profile.recordSeriesIds !== undefined
+        ? series.filter((s) => profile.recordSeriesIds?.includes(s.seriesId))
+        : series,
+    [series, profile]
+  );
+
   const options = useMemo(() => {
     if (!profile) return [];
     const list = profile.grants.map((g) => ({ id: g.id, label: grantLabel(g) }));
@@ -219,7 +230,7 @@ export default function AdminApp() {
       )}
       {tab === 'hqCourses' && profile.role === 'hq' && <CourseViewTab />}
       {tab === 'students' && <StudentTab profile={profile} series={mySeries} />}
-      {tab === 'records' && <RecordTab profile={profile} series={mySeries} />}
+      {tab === 'records' && <RecordTab profile={profile} series={recordSeries} />}
       {tab === 'admins' && (profile.role === 'super' || profile.role === 'region') && (
         <AdminTab profile={profile} series={series} />
       )}
@@ -231,8 +242,10 @@ export default function AdminApp() {
 
 function grantLabel(g: AdminProfile['grants'][number]): string {
   if (g.role === 'series') return `系列管理員（${g.seriesIds.length} 個系列）`;
-  if (g.role === 'region') return `區域窗口（${g.region}）`;
-  return `教室窗口（${g.region}／${g.classroom}）`;
+  const scope =
+    g.recordSeriesIds === undefined ? '' : `・記錄 ${g.recordSeriesIds.length} 系列`;
+  if (g.role === 'region') return `區域窗口（${g.region}${scope}）`;
+  return `教室窗口（${g.region}／${g.classroom}${scope}）`;
 }
 
 function requestLabel(r: NonNullable<AdminProfile['request']>): string {

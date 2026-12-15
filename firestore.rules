@@ -35,11 +35,37 @@ service cloud.firestore {
     function isEditor() {
       return isAdmin() && !isHQ();
     }
-    function myRegions() {
-      return myAdmin().get('managedRegions', []);
+    // 是否為某區域的區域窗口：直接看 grants，不用 managedRegions 索引
+    // （舊資料的教室窗口 managedRegions 也含所在區域，不能當成區域管理權）
+    function isRegionManagerOf(region) {
+      let grants = myAdmin().get('grants', []);
+      return (grants.size() > 0 && grants[0].get('role', '') == 'region' && grants[0].get('region', '') == region)
+        || (grants.size() > 1 && grants[1].get('role', '') == 'region' && grants[1].get('region', '') == region)
+        || (grants.size() > 2 && grants[2].get('role', '') == 'region' && grants[2].get('region', '') == region)
+        || (grants.size() > 3 && grants[3].get('role', '') == 'region' && grants[3].get('region', '') == region);
+    }
+    // 我的學習記錄系列上限（區域窗口身分）：null／缺欄位＝全部系列
+    function myRecordSeries() {
+      return myAdmin().get('regionRecordSeriesIds', null);
+    }
+    // 給教室窗口的記錄系列不得超出我自己的範圍（我未受限時不限）
+    function recordScopeOk(grant) {
+      return myRecordSeries() == null
+        || (grant.get('recordSeriesIds', null) is list
+            && grant.recordSeriesIds.hasOnly(myRecordSeries()));
     }
     function bootstrapped() {
       return exists(/databases/$(database)/documents/config/admin_root);
+    }
+
+    // 單一教室窗口權限時，頂層索引必須與該權限一致（防止灌水 managedRegions 等）
+    function classroomIndexesOk(data) {
+      return data.get('managedRegions', []) == []
+        && data.get('regionRecordSeriesIds', null) == null
+        && data.get('classroomScopes', [])
+             == [data.grants[0].get('region', '') + '/' + data.grants[0].get('classroom', '')]
+        && data.get('recordSeriesIds', null)
+             == data.grants[0].get('recordSeriesIds', null);
     }
 
     // 區域窗口核准：只能核准自己區的「班級窗口」申請
@@ -48,7 +74,7 @@ service cloud.firestore {
         && resource.data.get('pending', false) == true
         && resource.data.get('superAdmin', false) == false
         && resource.data.get('request', {}).get('role', '') == 'classroom'
-        && myRegions().hasAny([resource.data.get('request', {}).get('region', '')])
+        && isRegionManagerOf(resource.data.get('request', {}).get('region', ''))
         && request.resource.data.get('pending', false) == false
         && request.resource.data.get('enabled', false) == true
         && request.resource.data.get('superAdmin', false) == false
@@ -58,7 +84,44 @@ service cloud.firestore {
         && request.resource.data.grants[0].get('region', '')
              == resource.data.get('request', {}).get('region', '')
         && request.resource.data.grants[0].get('classroom', '')
-             == resource.data.get('request', {}).get('classroom', '');
+             == resource.data.get('request', {}).get('classroom', '')
+        && recordScopeOk(request.resource.data.grants[0])
+        && classroomIndexesOk(request.resource.data);
+    }
+
+    // 區域窗口建立教室窗口：只能建自己區的教室窗口，記錄系列不超出自己範圍
+    function regionCreateClassroom() {
+      return isEditor()
+        && request.resource.data.get('superAdmin', false) == false
+        && request.resource.data.get('pending', false) == false
+        && request.resource.data.get('enabled', false) == true
+        && request.resource.data.get('grants', []).size() == 1
+        && request.resource.data.grants[0].get('role', '') == 'classroom'
+        && isRegionManagerOf(request.resource.data.grants[0].get('region', ''))
+        && request.resource.data.grants[0].get('classroom', '') != ''
+        && recordScopeOk(request.resource.data.grants[0])
+        && classroomIndexesOk(request.resource.data);
+    }
+
+    // 區域窗口編輯教室窗口：只能改自己區單一教室窗口權限的記錄系列範圍
+    function regionGrantEdit() {
+      return isEditor()
+        && resource.data.get('superAdmin', false) == false
+        && resource.data.get('grants', []).size() == 1
+        && resource.data.grants[0].get('role', '') == 'classroom'
+        && isRegionManagerOf(resource.data.grants[0].get('region', ''))
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['grants', 'managedRegions', 'classroomScopes', 'recordSeriesIds', 'regionRecordSeriesIds', 'updatedAt'])
+        && request.resource.data.get('grants', []).size() == 1
+        && request.resource.data.grants[0].get('id', '')
+             == resource.data.grants[0].get('id', '')
+        && request.resource.data.grants[0].get('role', '') == 'classroom'
+        && request.resource.data.grants[0].get('region', '')
+             == resource.data.grants[0].get('region', '')
+        && request.resource.data.grants[0].get('classroom', '')
+             == resource.data.grants[0].get('classroom', '')
+        && recordScopeOk(request.resource.data.grants[0])
+        && classroomIndexesOk(request.resource.data);
     }
 
     // 區域窗口只能切換 enabled
@@ -67,14 +130,14 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enabled'])
         && resource.data.get('grants', []).size() == 1
         && resource.data.grants[0].get('role', '') == 'classroom'
-        && myRegions().hasAny([resource.data.grants[0].get('region', '')]);
+        && isRegionManagerOf(resource.data.grants[0].get('region', ''));
     }
 
     function regionDelete() {
       return isEditor()
         && resource.data.get('grants', []).size() == 1
         && resource.data.grants[0].get('role', '') == 'classroom'
-        && myRegions().hasAny([resource.data.grants[0].get('region', '')]);
+        && isRegionManagerOf(resource.data.grants[0].get('region', ''));
     }
 
     match /admins/{uid} {
@@ -92,6 +155,7 @@ service cloud.firestore {
           && request.resource.data.grants.size() == 0
         )
         || isSuper()
+        || regionCreateClassroom()
         || (
           !bootstrapped()
           && signedIn()
@@ -99,7 +163,7 @@ service cloud.firestore {
         )
       );
 
-      allow update: if isSuper() || regionApproval() || regionToggle();
+      allow update: if isSuper() || regionApproval() || regionToggle() || regionGrantEdit();
       allow delete: if isSuper() || regionDelete();
     }
 
@@ -170,17 +234,17 @@ service cloud.firestore {
     match /regions/{region}/students/{studentId} {
       allow get, list: if isEditor() && (
         isSuper()
-        || myAdmin().get('managedRegions', []).hasAny([region])
+        || isRegionManagerOf(region)
         || resource.data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
       );
       allow create, update: if isEditor() && (
         isSuper()
-        || myAdmin().get('managedRegions', []).hasAny([region])
+        || isRegionManagerOf(region)
         || request.resource.data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
       );
       allow delete: if isEditor() && (
         isSuper()
-        || myAdmin().get('managedRegions', []).hasAny([region])
+        || isRegionManagerOf(region)
         || resource.data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
       );
     }

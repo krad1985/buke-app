@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import CourseEditor from './CourseEditor';
 import { withTimeout } from '../../lib/async';
 import { downloadText } from '../../lib/csv';
@@ -38,7 +38,17 @@ export default function CourseTab({ profile, series }: Props) {
   const visible = useMemo(() => {
     const list = courses ?? [];
     const scoped = isSuper ? list : list.filter((c) => series.some((s) => s.seriesId === c.seriesId));
-    return filter ? scoped.filter((c) => c.seriesId === filter) : scoped;
+    const filtered = filter ? scoped.filter((c) => c.seriesId === filter) : scoped;
+    // 依系列分組呈現：系列依系列排序（未分類最後），組內依課程排序，
+    // 避免不同系列的第 1、2、3 門課交錯在一起。
+    const seriesIndex = new Map(series.map((s, i) => [s.seriesId, i]));
+    return [...filtered].sort(
+      (a, b) =>
+        (seriesIndex.get(a.seriesId) ?? Number.MAX_SAFE_INTEGER) -
+          (seriesIndex.get(b.seriesId) ?? Number.MAX_SAFE_INTEGER) ||
+        (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+        a.title.localeCompare(b.title)
+    );
   }, [courses, isSuper, series, filter]);
 
   const seriesName = (id: string) => series.find((s) => s.seriesId === id)?.name ?? '未分類';
@@ -124,7 +134,7 @@ export default function CourseTab({ profile, series }: Props) {
       <div className="admin-toolbar">
         <h2>課程與題庫</h2>
         <div className="row-gap">
-          {isSuper && (
+          {(isSuper || series.length > 1) && (
             <select className="select" style={{ width: 140 }} value={filter} onChange={(e) => setFilter(e.target.value)}>
               <option value="">全部系列</option>
               {series.map((s) => (
@@ -179,7 +189,13 @@ export default function CourseTab({ profile, series }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((c) => (
+                {visible.map((c, i) => (
+                  <Fragment key={c.courseId}>
+                    {!filter && (i === 0 || visible[i - 1].seriesId !== c.seriesId) && (
+                      <tr key={`group-${c.seriesId || 'none'}`} className="group-row">
+                        <td colSpan={5}>{seriesName(c.seriesId)}</td>
+                      </tr>
+                    )}
                   <tr key={c.courseId}>
                     <td>
                       <strong>{c.title}</strong>
@@ -204,6 +220,7 @@ export default function CourseTab({ profile, series }: Props) {
                       </button>
                     </td>
                   </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>

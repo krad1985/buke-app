@@ -36,9 +36,27 @@ export default function CourseViewTab() {
 
   const seriesName = (id: string) => (id ? series.find((s) => s.seriesId === id)?.name ?? id : '未指定');
 
+  /** 依系列分組：系列依系列排序（未指定最後），組內依課程排序 */
+  const groups = useMemo(() => {
+    const list = courses ?? [];
+    const out: { id: string; title: string; items: Course[] }[] = [];
+    for (const s of series) {
+      const items = list
+        .filter((c) => c.seriesId === s.seriesId)
+        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.title.localeCompare(b.title));
+      if (items.length) out.push({ id: s.seriesId, title: s.name, items });
+    }
+    const loose = list
+      .filter((c) => !c.seriesId || !series.some((s) => s.seriesId === c.seriesId))
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.title.localeCompare(b.title));
+    if (loose.length) out.push({ id: '__none', title: '未指定系列', items: loose });
+    return out;
+  }, [courses, series]);
+
   const current = useMemo<Course | null>(
-    () => courses?.find((c) => c.courseId === selectedId) ?? courses?.[0] ?? null,
-    [courses, selectedId]
+    () =>
+      courses?.find((c) => c.courseId === selectedId) ?? groups[0]?.items[0] ?? courses?.[0] ?? null,
+    [courses, selectedId, groups]
   );
 
   const videoUrl = (c: Course) => {
@@ -65,18 +83,23 @@ export default function CourseViewTab() {
       ) : (
         <div className="course-view">
           <div className="panel course-view-list">
-            {courses.map((c) => (
-              <button
-                key={c.courseId}
-                type="button"
-                className={`course-view-item ${current?.courseId === c.courseId ? 'active' : ''}`}
-                onClick={() => setSelectedId(c.courseId)}
-              >
-                <strong>{c.title}</strong>
-                <span className="hint">
-                  {seriesName(c.seriesId)}・{c.isPublished ? '已上架' : '未上架'}・{c.segments.length} 段
-                </span>
-              </button>
+            {groups.map((g) => (
+              <div key={g.id} className="course-view-group">
+                <p className="course-view-group-title">{g.title}</p>
+                {g.items.map((c) => (
+                  <button
+                    key={c.courseId}
+                    type="button"
+                    className={`course-view-item ${current?.courseId === c.courseId ? 'active' : ''}`}
+                    onClick={() => setSelectedId(c.courseId)}
+                  >
+                    <strong>{c.title}</strong>
+                    <span className="hint">
+                      {c.isPublished ? '已上架' : '未上架'}・{c.segments.length} 段
+                    </span>
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
 

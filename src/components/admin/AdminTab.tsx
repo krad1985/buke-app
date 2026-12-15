@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
   addGrant,
   approveAdmin,
@@ -13,6 +13,7 @@ import {
   removeGrant,
   sendResetEmail,
   setAdminEnabled,
+  updateGrant,
   type ExtraRequestDoc,
 } from '../../lib/admins';
 import { REGIONS } from '../../lib/regions';
@@ -25,15 +26,31 @@ interface Props {
 
 type GrantDraft = Omit<AdminGrant, 'id'>;
 
-const emptyGrant = (): GrantDraft => ({
-  role: 'region',
-  region: '',
-  classroom: '',
-  seriesIds: [],
-});
+const defaultGrant = (profile: AdminProfile): GrantDraft =>
+  profile.role === 'super'
+    ? { role: 'region', region: '', classroom: '', seriesIds: [], recordSeriesIds: undefined }
+    : {
+        // 區域窗口只能建立自己區域的教室窗口，記錄範圍不超出自己可看的系列
+        role: 'classroom',
+        region: profile.region,
+        classroom: '',
+        seriesIds: [],
+        recordSeriesIds: profile.recordSeriesIds ? [...profile.recordSeriesIds] : undefined,
+      };
+
+interface Approving {
+  kind: 'pending' | 'extra';
+  account: string;
+  itemId?: string;
+  email: string;
+  role: AdminGrant['role'];
+  scope: string[] | undefined;
+}
 
 export default function AdminTab({ profile, series }: Props) {
   const isSuper = profile.role === 'super';
+  /** 區域窗口自己的記錄系列上限；undefined＝全部系列 */
+  const recordLimit = isSuper ? undefined : profile.recordSeriesIds;
   const [admins, setAdmins] = useState<AdminProfile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -43,7 +60,8 @@ export default function AdminTab({ profile, series }: Props) {
   const [name, setName] = useState('');
   const [pass, setPass] = useState('');
   const [superAdmin, setSuperAdmin] = useState(false);
-  const [grant, setGrant] = useState<GrantDraft>(emptyGrant());
+  const [grant, setGrant] = useState<GrantDraft>(() => defaultGrant(profile));
+  const [approving, setApproving] = useState<Approving | null>(null);
 
   const [editingGrants, setEditingGrants] = useState<string | null>(null);
   const [pending, setPending] = useState<AdminProfile[] | null>(null);
@@ -88,6 +106,12 @@ export default function AdminTab({ profile, series }: Props) {
     );
   }, [pending, isSuper, profile.region]);
 
+  /** 區域窗口能停用／移除／編輯的對象：只有單一教室窗口權限且在自己區域（與規則一致） */
+  const isOwnClassroomOnly = (a: AdminProfile) =>
+    a.grants.length === 1 &&
+    a.grants[0].role === 'classroom' &&
+    a.grants[0].region === profile.region;
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -106,7 +130,7 @@ export default function AdminTab({ profile, series }: Props) {
       setName('');
       setPass('');
       setSuperAdmin(false);
-      setGrant(emptyGrant());
+      setGrant(defaultGrant(profile));
       reload();
     } catch (err) {
       setError((err as Error).message);
@@ -115,13 +139,42 @@ export default function AdminTab({ profile, series }: Props) {
     }
   };
 
-  const handleAddGrant = async (target: AdminProfile) => {
+  const handleAddGrant = async (target: AdminProfile, draft: GrantDraft) => {
     setError(null);
     setOk(null);
     try {
-      await addGrant(target.account, grant);
-      setGrant(emptyGrant());
-      setOk(`已新增權限給「${target.account}」。`);
+      await addGrant(target.account, draft);
+      setOk(`已新增權限給「${target.email}」。`);
+      reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const handleUpdateGrant = async (target: AdminProfile, grantId: string, draft: GrantDraft) => {
+    setError(null);
+    setOk(null);
+    try {
+      await updateGrant(target.account, grantId, draft);
+      setOk(`已更新「${target.email}」的權限。`);
+      reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const confirmApprove = async () => {
+    if (!approving) return;
+    setError(null);
+    setOk(null);
+    try {
+      if (approving.kind === 'pending') {
+        await approveAdmin(approving.account, approving.scope);
+      } else if (approving.itemId) {
+        await approveExtraRequest(approving.account, approving.itemId, approving.scope);
+      }
+      setOk(`已核准 ${approving.email}。`);
+      setApproving(null);
       reload();
     } catch (err) {
       setError((err as Error).message);
@@ -136,6 +189,30 @@ export default function AdminTab({ profile, series }: Props) {
 
       {error && <p className="form-error">{error}</p>}
       {ok && <p className="form-ok">{ok}</p>}
+
+      {approving && (
+        <div className="panel mb-16">
+          <h3>
+            核准 {approving.email}
+            <span className="hint">（{approving.role === 'region' ? '區域窗口' : '教室窗口'}）</span>
+          </h3>
+          <div className="form-grid">
+            <RecordScopeFields
+              value={approving.scope}
+              onChange={(scope) => setApproving({ ...approving, scope })}
+              series={series}
+            />
+            <div className="field span2 row-gap">
+              <button className="btn primary" onClick={() => void confirmApprove()}>
+                確認核准
+              </button>
+              <button className="btn" onClick={() => setApproving(null)}>
+                取消
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isSuper && extraDocs.length > 0 && (
         <div className="panel mb-16">
@@ -155,24 +232,29 @@ export default function AdminTab({ profile, series }: Props) {
                   d.items.map((it) => (
                     <tr key={`${d.uid}-${it.id}`}>
                       <td className="mono">{d.email}</td>
-                      <td>
-                        {it.role === 'series'
-                          ? '系列管理員'
-                          : it.role === 'region'
-                            ? `區域窗口（${it.region}）`
-                            : `教室窗口（${it.region}／${it.classroom}）`}
-                      </td>
+                      <td>{requestLabel(it, series)}</td>
                       <td className="hint">{it.note}</td>
                       <td className="ta-right">
                         <button
                           className="btn tiny primary"
                           onClick={() => {
-                            approveExtraRequest(d.uid, it.id)
-                              .then(() => {
-                                setOk(`已加入權限：${d.email}`);
-                                reload();
-                              })
-                              .catch((e: unknown) => setError((e as Error).message));
+                            if (it.role === 'series') {
+                              approveExtraRequest(d.uid, it.id)
+                                .then(() => {
+                                  setOk(`已加入權限：${d.email}`);
+                                  reload();
+                                })
+                                .catch((e: unknown) => setError((e as Error).message));
+                            } else {
+                              setApproving({
+                                kind: 'extra',
+                                account: d.uid,
+                                itemId: it.id,
+                                email: d.email,
+                                role: it.role,
+                                scope: undefined,
+                              });
+                            }
                           }}
                         >
                           核准
@@ -216,18 +298,32 @@ export default function AdminTab({ profile, series }: Props) {
                   <tr key={p.account}>
                     <td className="mono">{p.email}</td>
                     <td>{p.name}</td>
-                    <td>{p.request ? requestLabel(p.request) : '未填寫'}</td>
+                    <td>{p.request ? requestLabel(p.request, series) : '未填寫'}</td>
                     <td className="hint">{p.request?.note ?? ''}</td>
                     <td className="ta-right">
                       <button
                         className="btn tiny primary"
                         onClick={() => {
-                          approveAdmin(p.account)
-                            .then(() => {
-                              setOk(`已核准 ${p.email}。`);
-                              reload();
-                            })
-                            .catch((e: unknown) => setError((e as Error).message));
+                          if (isSuper && p.request && p.request.role !== 'series') {
+                            setApproving({
+                              kind: 'pending',
+                              account: p.account,
+                              email: p.email,
+                              role: p.request.role,
+                              scope: undefined,
+                            });
+                          } else {
+                            // 區域窗口核准教室窗口：記錄範圍繼承自己可看的系列
+                            approveAdmin(
+                              p.account,
+                              recordLimit ? [...recordLimit] : undefined
+                            )
+                              .then(() => {
+                                setOk(`已核准 ${p.email}。`);
+                                reload();
+                              })
+                              .catch((e: unknown) => setError((e as Error).message));
+                          }
                         }}
                       >
                         核准
@@ -279,7 +375,9 @@ export default function AdminTab({ profile, series }: Props) {
                     <td className="mono">{a.email}</td>
                     <td>{a.name}</td>
                     <td>
-                      <span className="grant-list">{summarize(a, series).join('、')}</span>
+                      <span className="grant-list">
+                        {summarize(a, series, isSuper ? undefined : profile.region).join('、')}
+                      </span>
                     </td>
                     <td>
                       <span className={`state-dot ${a.enabled === false ? 'idle' : 'done'}`}>
@@ -287,23 +385,25 @@ export default function AdminTab({ profile, series }: Props) {
                       </span>
                     </td>
                     <td className="ta-right">
-                      {isSuper && (
+                      {(isSuper || isOwnClassroomOnly(a)) && (
                         <button className="btn tiny" onClick={() => setEditingGrants(a.account)}>
                           權限
                         </button>
                       )}
                       {a.account !== profile.account && (
                         <>
-                          <button
-                            className="btn tiny"
-                            onClick={() =>
-                              setAdminEnabled(a.account, a.enabled === false)
-                                .then(reload)
-                                .catch((e: unknown) => setError((e as Error).message))
-                            }
-                          >
-                            {a.enabled === false ? '啟用' : '停用'}
-                          </button>
+                          {(isSuper || isOwnClassroomOnly(a)) && (
+                            <button
+                              className="btn tiny"
+                              onClick={() =>
+                                setAdminEnabled(a.account, a.enabled === false)
+                                  .then(reload)
+                                  .catch((e: unknown) => setError((e as Error).message))
+                              }
+                            >
+                              {a.enabled === false ? '啟用' : '停用'}
+                            </button>
+                          )}
                           <button
                             className="btn tiny"
                             onClick={() => {
@@ -315,18 +415,20 @@ export default function AdminTab({ profile, series }: Props) {
                           >
                             重設密碼
                           </button>
-                          <button
-                            className="btn tiny ghost danger"
-                            onClick={() => {
-                              if (!window.confirm(`移除「${a.email}」的管理權限？（登入帳號仍存在，但無法進入後台）`))
-                                return;
-                              removeAdmin(a.account)
-                                .then(reload)
-                                .catch((e: unknown) => setError((e as Error).message));
-                            }}
-                          >
-                            移除
-                          </button>
+                          {(isSuper || isOwnClassroomOnly(a)) && (
+                            <button
+                              className="btn tiny ghost danger"
+                              onClick={() => {
+                                if (!window.confirm(`移除「${a.email}」的管理權限？（登入帳號仍存在，但無法進入後台）`))
+                                  return;
+                                removeAdmin(a.account)
+                                  .then(reload)
+                                  .catch((e: unknown) => setError((e as Error).message));
+                              }}
+                            >
+                              移除
+                            </button>
+                          )}
                         </>
                       )}
                       {a.account === profile.account && <span className="hint">目前登入中</span>}
@@ -342,11 +444,15 @@ export default function AdminTab({ profile, series }: Props) {
           <GrantEditor
             target={visible.find((a) => a.account === editingGrants) ?? null}
             series={series}
-            grant={grant}
-            setGrant={setGrant}
-            onAdd={() => {
+            isSuper={isSuper}
+            recordLimit={recordLimit}
+            onAdd={(draft) => {
               const target = visible.find((a) => a.account === editingGrants);
-              if (target) void handleAddGrant(target);
+              if (target) void handleAddGrant(target, draft);
+            }}
+            onUpdate={(grantId, draft) => {
+              const target = visible.find((a) => a.account === editingGrants);
+              if (target) void handleUpdateGrant(target, grantId, draft);
             }}
             onRemove={(grantId) => {
               const target = visible.find((a) => a.account === editingGrants);
@@ -395,7 +501,14 @@ export default function AdminTab({ profile, series }: Props) {
           )}
 
           {!superAdmin && (
-            <GrantFields grant={grant} setGrant={setGrant} series={series} lockedRegion={isSuper ? '' : profile.region} />
+            <GrantFields
+              grant={grant}
+              setGrant={setGrant}
+              series={series}
+              lockedRegion={isSuper ? '' : profile.region}
+              allowedRoles={isSuper ? ['region', 'classroom', 'series'] : ['classroom']}
+              recordLimit={recordLimit}
+            />
           )}
 
           <div className="field span2" style={{ alignItems: 'flex-end' }}>
@@ -404,8 +517,82 @@ export default function AdminTab({ profile, series }: Props) {
             </button>
           </div>
         </form>
-        <p className="hint">建立後可在「權限」再追加其他身分，同一個帳號登入後可切換。</p>
+        <p className="hint">
+          {isSuper
+            ? '建立後可在「權限」再追加或編輯其他身分，同一個帳號登入後可切換。'
+            : '教室窗口只能看自己教室的名單與學習記錄，記錄系列不超出你可看的範圍。'}
+        </p>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 可查看學習記錄的系列。
+ * value undefined＝全部系列；陣列＝只看清單內。
+ * limit 有值時（區域窗口操作）只能從 limit 內勾選，沒有「全部」選項。
+ */
+function RecordScopeFields({
+  value,
+  onChange,
+  series,
+  limit,
+}: {
+  value: string[] | undefined;
+  onChange: (v: string[] | undefined) => void;
+  series: Series[];
+  limit?: string[];
+}) {
+  const name = useId();
+  const options = limit ? series.filter((s) => limit.includes(s.seriesId)) : series;
+  const specified = value !== undefined;
+  const toggle = (id: string) => {
+    const cur = value ?? [];
+    onChange(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+  };
+  return (
+    <div className="field span2">
+      <span>可查看學習記錄的系列</span>
+      {!limit && (
+        <div className="checkline span2">
+          <label className="checkline">
+            <input
+              type="radio"
+              name={name}
+              checked={!specified}
+              onChange={() => onChange(undefined)}
+            />
+            <span>全部系列（含之後新增）</span>
+          </label>
+          <label className="checkline">
+            <input
+              type="radio"
+              name={name}
+              checked={specified}
+              onChange={() => onChange(options.map((s) => s.seriesId))}
+            />
+            <span>指定系列</span>
+          </label>
+        </div>
+      )}
+      {(limit || specified) && (
+        <div className="checkline span2">
+          {options.length === 0 ? (
+            <span className="hint">尚未建立系列</span>
+          ) : (
+            options.map((s) => (
+              <label key={s.seriesId} className="checkline">
+                <input
+                  type="checkbox"
+                  checked={(value ?? []).includes(s.seriesId)}
+                  onChange={() => toggle(s.seriesId)}
+                />
+                <span>{s.name}</span>
+              </label>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -415,26 +602,56 @@ function GrantFields({
   setGrant,
   series,
   lockedRegion,
+  allowedRoles,
+  recordLimit,
 }: {
   grant: GrantDraft;
   setGrant: (g: GrantDraft) => void;
   series: Series[];
   lockedRegion: string;
+  allowedRoles: AdminGrant['role'][];
+  recordLimit?: string[];
 }) {
+  const roleLabel = (r: AdminGrant['role']) =>
+    r === 'region' ? '區域窗口' : r === 'classroom' ? '教室窗口' : '系列管理員';
+  const changeRole = (role: AdminGrant['role']) => {
+    if (role === 'series') {
+      setGrant({ ...grant, role, region: '', classroom: '', recordSeriesIds: undefined });
+    } else {
+      setGrant({
+        ...grant,
+        role,
+        region: lockedRegion || grant.region,
+        classroom: role === 'classroom' ? grant.classroom : '',
+        seriesIds: [],
+        recordSeriesIds:
+          grant.recordSeriesIds ?? (recordLimit ? [...recordLimit] : undefined),
+      });
+    }
+  };
   return (
     <>
-      <label className="field">
-        <span>權限角色</span>
-        <select
-          className="select"
-          value={grant.role}
-          onChange={(e) => setGrant({ ...grant, role: e.target.value as AdminGrant['role'] })}
-        >
-          <option value="region">區域窗口</option>
-          <option value="classroom">教室窗口</option>
-          <option value="series">系列管理員</option>
-        </select>
-      </label>
+      {allowedRoles.length > 1 ? (
+        <label className="field">
+          <span>權限角色</span>
+          <select
+            className="select"
+            value={grant.role}
+            onChange={(e) => changeRole(e.target.value as AdminGrant['role'])}
+          >
+            {allowedRoles.map((r) => (
+              <option key={r} value={r}>
+                {roleLabel(r)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <label className="field">
+          <span>權限角色</span>
+          <input className="input" value={roleLabel(allowedRoles[0])} disabled />
+        </label>
+      )}
 
       {(grant.role === 'region' || grant.role === 'classroom') && (
         <label className="field">
@@ -495,6 +712,15 @@ function GrantFields({
           </div>
         </div>
       )}
+
+      {(grant.role === 'region' || grant.role === 'classroom') && (
+        <RecordScopeFields
+          value={grant.recordSeriesIds}
+          onChange={(v) => setGrant({ ...grant, recordSeriesIds: v })}
+          series={series}
+          limit={recordLimit}
+        />
+      )}
     </>
   );
 }
@@ -502,27 +728,52 @@ function GrantFields({
 function GrantEditor({
   target,
   series,
-  grant,
-  setGrant,
+  isSuper,
+  recordLimit,
   onAdd,
+  onUpdate,
   onRemove,
   onClose,
 }: {
   target: AdminProfile | null;
   series: Series[];
-  grant: GrantDraft;
-  setGrant: (g: GrantDraft) => void;
-  onAdd: () => void;
+  isSuper: boolean;
+  recordLimit?: string[];
+  onAdd: (draft: GrantDraft) => void;
+  onUpdate: (grantId: string, draft: GrantDraft) => void;
   onRemove: (grantId: string) => void;
   onClose: () => void;
 }) {
+  const [addDraft, setAddDraft] = useState<GrantDraft>({
+    role: 'region',
+    region: '',
+    classroom: '',
+    seriesIds: [],
+    recordSeriesIds: undefined,
+  });
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<GrantDraft | null>(null);
   if (!target) return null;
+
+  const startEdit = (g: AdminGrant) => {
+    setEditingId(g.id);
+    setEditDraft({
+      role: g.role,
+      region: g.region,
+      classroom: g.classroom,
+      seriesIds: [...g.seriesIds],
+      // 區域窗口編輯時，舊資料的「全部」收斂為自己可看的範圍
+      recordSeriesIds:
+        g.recordSeriesIds ?? (recordLimit ? [...recordLimit] : undefined),
+    });
+  };
+
   return (
     <div className="grant-editor">
       <div className="section-head">
         <h3>
           {target.name}
-          <span className="hint mono"> {target.account}</span>
+          <span className="hint mono"> {target.email}</span>
         </h3>
         <button className="btn small" onClick={onClose}>
           關閉
@@ -534,24 +785,88 @@ function GrantEditor({
         {target.grants.map((g) => (
           <li key={g.id}>
             <span>{grantText(g, series)}</span>
-            <button className="btn tiny ghost danger" onClick={() => onRemove(g.id)}>
-              移除
-            </button>
+            <span className="row-gap">
+              <button className="btn tiny" onClick={() => startEdit(g)}>
+                編輯
+              </button>
+              {isSuper && (
+                <button className="btn tiny ghost danger" onClick={() => onRemove(g.id)}>
+                  移除
+                </button>
+              )}
+            </span>
           </li>
         ))}
         {!target.superAdmin && target.grants.length === 0 && <li className="hint">尚無權限</li>}
       </ul>
 
-      <div className="form-grid">
-        <GrantFields grant={grant} setGrant={setGrant} series={series} lockedRegion="" />
-        <div className="field span2">
-          <button className="btn" onClick={onAdd}>
-            新增這個權限
-          </button>
+      {editingId && editDraft && (
+        <div className="form-grid">
+          {isSuper ? (
+            <GrantFields
+              grant={editDraft}
+              setGrant={setEditDraft}
+              series={series}
+              lockedRegion=""
+              allowedRoles={['region', 'classroom', 'series']}
+            />
+          ) : (
+            <RecordScopeFields
+              value={editDraft.recordSeriesIds}
+              onChange={(v) => setEditDraft({ ...editDraft, recordSeriesIds: v })}
+              series={series}
+              limit={recordLimit}
+            />
+          )}
+          <div className="field span2 row-gap">
+            <button
+              className="btn primary"
+              onClick={() => {
+                onUpdate(editingId, editDraft);
+                setEditingId(null);
+                setEditDraft(null);
+              }}
+            >
+              儲存權限
+            </button>
+            <button
+              className="btn"
+              onClick={() => {
+                setEditingId(null);
+                setEditDraft(null);
+              }}
+            >
+              取消
+            </button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {isSuper && (
+        <div className="form-grid">
+          <GrantFields
+            grant={addDraft}
+            setGrant={setAddDraft}
+            series={series}
+            lockedRegion=""
+            allowedRoles={['region', 'classroom', 'series']}
+          />
+          <div className="field span2">
+            <button className="btn" onClick={() => onAdd(addDraft)}>
+              新增這個權限
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+function recordScopeText(g: AdminGrant, series: Series[]): string {
+  if (g.recordSeriesIds === undefined) return '全部系列';
+  if (g.recordSeriesIds.length === 0) return '無';
+  const names = series.filter((s) => g.recordSeriesIds?.includes(s.seriesId)).map((s) => s.name);
+  return names.length ? names.join('、') : `${g.recordSeriesIds.length} 個系列`;
 }
 
 function grantText(g: AdminGrant, series: Series[]): string {
@@ -559,20 +874,31 @@ function grantText(g: AdminGrant, series: Series[]): string {
     const names = series.filter((s) => g.seriesIds.includes(s.seriesId)).map((s) => s.name);
     return `系列管理員：${names.length ? names.join('、') : '未指定'}`;
   }
-  if (g.role === 'region') return `區域窗口：${g.region}`;
-  return `教室窗口：${g.region}／${g.classroom}`;
+  if (g.role === 'region')
+    return `區域窗口：${g.region}（記錄：${recordScopeText(g, series)}）`;
+  return `教室窗口：${g.region}／${g.classroom}（記錄：${recordScopeText(g, series)}）`;
 }
 
-function summarize(a: AdminProfile, series: Series[]): string[] {
+function summarize(a: AdminProfile, series: Series[], onlyRegion?: string): string[] {
   const out: string[] = [];
   if (a.pending) out.push('待核准');
-  if (a.superAdmin) out.push('總管理員');
-  for (const g of a.grants) out.push(grantText(g, series));
+  if (a.superAdmin && !onlyRegion) out.push('總管理員');
+  for (const g of a.grants) {
+    // 區域窗口只看自己區的教室窗口權限，不顯示對方其他身分
+    if (onlyRegion && !(g.role === 'classroom' && g.region === onlyRegion)) continue;
+    out.push(grantText(g, series));
+  }
   return out.length ? out : ['無權限'];
 }
 
-function requestLabel(r: NonNullable<AdminProfile['request']>): string {
-  if (r.role === 'series') return '系列管理員';
+function requestLabel(
+  r: { role: AdminGrant['role']; region: string; classroom: string; seriesIds: string[] },
+  series: Series[]
+): string {
+  if (r.role === 'series') {
+    const names = series.filter((s) => r.seriesIds.includes(s.seriesId)).map((s) => s.name);
+    return `系列管理員${names.length ? `：${names.join('、')}` : ''}`;
+  }
   if (r.role === 'region') return `區域窗口（${r.region}）`;
   return `教室窗口（${r.region}／${r.classroom}）`;
 }

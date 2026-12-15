@@ -16,6 +16,7 @@ export type AuditAction =
   | 'admin.reset_password'
   | 'admin.password_change'
   | 'admin.grant_add'
+  | 'admin.grant_update'
   | 'admin.grant_remove'
   | 'roster.import'
   | 'roster.export'

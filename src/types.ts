@@ -98,6 +98,12 @@ export interface AdminGrant {
   region: string;
   classroom: string;
   seriesIds: string[];
+  /**
+   * 區域／教室窗口可查看學習記錄的系列。
+   * undefined＝全部系列（含之後新增，舊資料與未設定者）；
+   * 陣列＝只看清單內的系列（空陣列＝都不能看）。
+   */
+  recordSeriesIds?: string[];
 }
 
 /** 註冊時填寫的申請內容 */
@@ -137,6 +143,8 @@ export interface AdminProfile {
   region: string;
   classroom: string;
   seriesIds: string[];
+  /** 目前身分可查看學習記錄的系列；undefined＝全部（總管理員／HQ／未設定） */
+  recordSeriesIds?: string[];
 }
 
 /** 系列課程 */

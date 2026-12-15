@@ -1034,6 +1034,13 @@ button {
   text-align: right;
 }
 
+/* 課程管理：系列分組標題列 */
+.admin-table tr.group-row td {
+  background: var(--surface-muted);
+  font-weight: 600;
+  padding-top: 10px;
+}
+
 .btn.danger {
   color: var(--bad);
   border-color: var(--bad-line);
@@ -2094,6 +2101,19 @@ textarea.input {
   background: none;
   border-radius: var(--radius-md);
   padding: 8px 10px;
+}
+
+.course-view-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.course-view-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 8px 10px 2px;
 }
 
 .course-view-item:hover {

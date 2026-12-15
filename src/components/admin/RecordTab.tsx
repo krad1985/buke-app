@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { downloadCsv } from '../../lib/csv';
 import { segmentSeconds } from '../../lib/format';
 import { listAllCourses } from '../../lib/coursesRepo';
@@ -384,10 +384,13 @@ export default function RecordTab({ profile, series }: Props) {
       .catch(() => setError('讀取課程失敗'));
   }, []);
 
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
     if (!region) return;
+    const seq = ++loadSeq.current;
     setBusy(true);
     setError(null);
+    setRecords(null);
     try {
       // HQ 不讀 regions 名單（含電話），改讀不含電話的 rosterPublic
       const students =
@@ -397,18 +400,21 @@ export default function RecordTab({ profile, series }: Props) {
       const scoped = fixedClassroom
         ? students.filter((s) => s.classroom === fixedClassroom)
         : students;
-      setRecords(await loadRegionRecords(region, scoped));
+      const loaded = await loadRegionRecords(region, scoped);
+      if (loadSeq.current === seq) setRecords(loaded);
     } catch (e) {
+      if (loadSeq.current !== seq) return;
       setError('讀取記錄失敗：' + (e instanceof Error ? e.message : String(e)));
       setRecords([]);
     } finally {
-      setBusy(false);
+      if (loadSeq.current === seq) setBusy(false);
     }
-  }, [region]);
+  }, [region, profile.role, fixedClassroom]);
 
+  // 進入頁面與切換區域時自動讀取，不需手動按鈕
   useEffect(() => {
-    setRecords(null);
-  }, [region]);
+    void load();
+  }, [load]);
 
   /** 依系列分區：只保留有上架課程的系列；學員只列出有參加該系列的人 */
   const sections = useMemo<Section[]>(() => {
@@ -457,9 +463,7 @@ export default function RecordTab({ profile, series }: Props) {
               </select>
             </label>
           )}
-          <button className="btn primary" onClick={load} disabled={busy || !region}>
-            {busy ? '讀取中…' : '讀取'}
-          </button>
+          {busy && <span className="hint">讀取中…</span>}
         </div>
       </div>
 
@@ -487,10 +491,10 @@ export default function RecordTab({ profile, series }: Props) {
           </div>
 
           {records === null ? (
-            <p className="hint">尚未讀取。</p>
+            <p className="hint">讀取中…</p>
           ) : sections.length === 0 ? (
             <div className="panel empty-state">
-              <p>這個區域目前沒有可檢視的系列課程。</p>
+              <p>這個區域目前沒有可檢視的系列課程（若權限只指定部分系列，只會顯示該系列）。</p>
             </div>
           ) : (
             <>
