@@ -34,6 +34,10 @@ const scopesOf = (grants: AdminGrant[] | Omit<AdminGrant, 'id'>[]) => {
     classroomScopes: grants
       .filter((g) => g.role === 'classroom' && g.classroom)
       .map((g) => g.region + '/' + g.classroom),
+    // 教室窗口所在區域（規則用：匯入名單時檔案教室為主，不以保護別班為前提擋寫入）
+    classroomRegions: [
+      ...new Set(grants.filter((g) => g.role === 'classroom').map((g) => g.region).filter(Boolean)),
+    ],
     // 學習記錄系列上限（規則用）：任一區域／教室權限未設定＝全部（null）；
     // 全部都指定時取聯集，區域窗口建立／編輯教室窗口不得超出此範圍。
     recordSeriesIds:

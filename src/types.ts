@@ -73,11 +73,14 @@ export interface Student {
   name: string;
   /** 手機（選填），可作為登入依據 */
   phone?: string;
-  /** 母班行政組織（名單上傳的母班，教室是地名式名稱） */
+  /** 母班行政組織（學員原本的母班，不等於這次儲訓班所屬教室，不用來區分教室） */
   classroom: string;
-  /** 加入來源：由哪個教室窗口匯入（教室名稱）；教室窗口看得到自己加入的學員 */
+  /** 所屬教室（這次儲訓班的教室，地名式名稱）；教室窗口依此欄位看名單與記錄 */
+  assignedClassroom?: string;
+  /** 所屬教室索引，格式「區域/教室」（查詢與規則判斷用） */
+  assignedClassroomKey?: string;
+  /** 舊欄位（加入來源）：新資料不再寫入，僅供舊資料過渡判讀 */
   addedByClassroom?: string;
-  /** 加入來源索引，格式「區域/教室」（查詢與規則判斷用） */
   addedByClassroomKey?: string;
   /** 大組 */
   groupLarge: string;

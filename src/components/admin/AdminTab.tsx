@@ -521,7 +521,7 @@ export default function AdminTab({ profile, series }: Props) {
         <p className="hint">
           {isSuper
             ? '建立後可在「權限」再追加或編輯其他身分，同一個帳號登入後可切換。'
-            : '教室窗口只能看自己教室的名單與學習記錄，記錄系列不超出你可看的範圍。'}
+            : '教室窗口看所屬教室為自己教室的學員名單與學習記錄，記錄系列不超出你可看的範圍。'}
         </p>
       </div>
     </div>

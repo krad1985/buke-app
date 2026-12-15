@@ -81,6 +81,7 @@ const publicPayload = (s: {
   name: string;
   region: string;
   classroom: string;
+  assignedClassroom?: string;
   groupLarge: string;
   groupSmall: string;
   role: string;
@@ -89,6 +90,7 @@ const publicPayload = (s: {
   name: s.name,
   region: s.region,
   classroom: s.classroom,
+  assignedClassroom: s.assignedClassroom ?? '',
   groupLarge: s.groupLarge,
   groupSmall: s.groupSmall,
   role: s.role,
@@ -129,11 +131,16 @@ function normalizeStudent(s: Student): Student {
 }
 
 /**
- * 教室窗口可見的學員：母班行政組織與窗口教室相同，
- * 或由同一個教室窗口加入（加入來源相同）。
+ * 學員的所屬教室：以 assignedClassroom 為準；
+ * 舊資料沒有此欄位時，暫以先前的加入來源判讀（母班行政組織不算）。
  */
+export function assignedClassroomOf(student: Student): string {
+  return student.assignedClassroom ?? student.addedByClassroom ?? '';
+}
+
+/** 教室窗口可見的學員：所屬教室與窗口教室相同 */
 export function isVisibleToClassroom(student: Student, classroom: string): boolean {
-  return student.classroom === classroom || student.addedByClassroom === classroom;
+  return assignedClassroomOf(student) === classroom;
 }
 
 export async function listStudentsInRegion(region: string, classroom?: string): Promise<Student[]> {
@@ -145,12 +152,13 @@ export async function listStudentsInRegion(region: string, classroom?: string): 
       .sort((a, b) => a.studentId.localeCompare(b.studentId));
   }
   const key = classroomKeyOf(region, classroom);
-  const [byClassroom, byAddedBy] = await Promise.all([
-    getDocs(query(base, where('classroomKey', '==', key))),
+  const [byAssigned, byAddedBy] = await Promise.all([
+    getDocs(query(base, where('assignedClassroomKey', '==', key))),
+    // 舊資料過渡：先前以加入來源記錄的學員
     getDocs(query(base, where('addedByClassroomKey', '==', key))),
   ]);
   const byId = new Map<string, Student>();
-  for (const snap of [byClassroom, byAddedBy]) {
+  for (const snap of [byAssigned, byAddedBy]) {
     for (const d of snap.docs) {
       byId.set(d.id, normalizeStudent({ ...(d.data() as Student), studentId: d.id, region }));
     }
@@ -162,9 +170,9 @@ export async function listStudentsInRegion(region: string, classroom?: string): 
 export async function listClassroomNames(region: string): Promise<string[]> {
   if (!region) return [];
   const students = await listPublicStudentsInRegion(region);
-  return [...new Set(students.map((s) => s.classroom).filter(Boolean))].sort((a, b) =>
-    a.localeCompare(b)
-  );
+  return [
+    ...new Set(students.map((s) => s.assignedClassroom ?? '').filter(Boolean)),
+  ].sort((a, b) => a.localeCompare(b));
 }
 
 /** 學員端用：讀公開投影（不含電話） */
@@ -176,18 +184,17 @@ export async function listPublicStudentsInRegion(region: string): Promise<Studen
 }
 
 export async function saveStudent(student: Student, previousPhone?: string): Promise<void> {
+  const assigned = assignedClassroomOf(student);
   await setDoc(studentDoc(student.region, student.studentId), {
     ...student,
     classroomKey: classroomKeyOf(student.region, student.classroom),
-    addedByClassroom: student.addedByClassroom ?? '',
-    addedByClassroomKey: student.addedByClassroom
-      ? classroomKeyOf(student.region, student.addedByClassroom)
-      : '',
+    assignedClassroom: assigned,
+    assignedClassroomKey: assigned ? classroomKeyOf(student.region, assigned) : '',
     updatedAt: Date.now(),
   });
   await setDoc(
     publicDoc(student.region, student.studentId),
-    { ...publicPayload(student), seriesIds: student.seriesIds ?? [] },
+    { ...publicPayload({ ...student, assignedClassroom: assigned }), seriesIds: student.seriesIds ?? [] },
     { merge: true }
   );
   await writeIndexes(student);
@@ -239,7 +246,10 @@ export interface RosterRow {
   studentId: string;
   name: string;
   phone: string;
+  /** 母班行政組織 */
   classroom: string;
+  /** 所屬教室（檔案的教室欄）；undefined＝檔案沒有教室欄 */
+  assignedClassroom?: string;
   groupLarge: string;
   groupSmall: string;
   role: string;
@@ -265,7 +275,11 @@ const HEADER_MAP: Record<string, ColumnKey> = {
   聯絡電話: 'phone',
   連絡電話: 'phone',
   母班行政組織: 'classroom',
-  教室: 'classroom',
+  母班: 'classroom',
+  教室: 'assignedClassroom',
+  所屬教室: 'assignedClassroom',
+  儲訓教室: 'assignedClassroom',
+  教室名稱: 'assignedClassroom',
   大組: 'groupLarge',
   小組: 'groupSmall',
   組別: 'groupSmall',
@@ -353,6 +367,9 @@ export function parseRosterMatrix(matrix: string[][]): { rows: RosterRow[]; erro
       name,
       phone: isValidPhone(phone) ? phone : '',
       classroom: pick('classroom'),
+      assignedClassroom: cols.includes('assignedClassroom')
+        ? pick('assignedClassroom')
+        : undefined,
       groupLarge: pick('groupLarge'),
       groupSmall: pick('groupSmall'),
       role: pick('role'),
@@ -413,7 +430,7 @@ export interface ImportResult {
 export interface ImportOptions {
   /** 指定系列（會被加入學員的 seriesIds，不覆蓋既有系列） */
   seriesId?: string;
-  /** 教室窗口匯入時記錄加入來源（母班照檔案保留，不覆寫） */
+  /** 上傳者是教室窗口時的預設所屬教室（檔案有教室欄時以檔案為主） */
   classroom?: string;
 }
 
@@ -435,7 +452,12 @@ export async function importRoster(
     const batch = writeBatch(db);
     for (const [studentId, row] of entries.slice(i, i + 200)) {
       const index = { region, name: row.name, studentId };
-      const motherClass = row.classroom || options.classroom || '';
+      // 所屬教室：檔案有教室欄以檔案為主（空白則用上傳窗口預設）；
+      // 檔案沒有教室欄時，教室窗口上傳預設為該教室，區域／總管理員上傳則不動既有設定。
+      const assigned =
+        row.assignedClassroom !== undefined
+          ? row.assignedClassroom || options.classroom || ''
+          : options.classroom;
       batch.set(
         studentDoc(region, studentId),
         {
@@ -443,12 +465,12 @@ export async function importRoster(
           name: row.name,
           phone: row.phone || '',
           region,
-          classroom: motherClass,
-          classroomKey: classroomKeyOf(region, motherClass),
-          ...(options.classroom
+          classroom: row.classroom,
+          classroomKey: classroomKeyOf(region, row.classroom),
+          ...(assigned !== undefined
             ? {
-                addedByClassroom: options.classroom,
-                addedByClassroomKey: classroomKeyOf(region, options.classroom),
+                assignedClassroom: assigned,
+                assignedClassroomKey: assigned ? classroomKeyOf(region, assigned) : '',
               }
             : {}),
           groupLarge: row.groupLarge,
@@ -464,18 +486,21 @@ export async function importRoster(
       for (const key of phoneCandidates(row.phone)) {
         if (key) batch.set(indexDoc(key), index, { merge: true });
       }
+      const pub = publicPayload({
+        studentId,
+        name: row.name,
+        region,
+        classroom: row.classroom,
+        assignedClassroom: assigned ?? '',
+        groupLarge: row.groupLarge,
+        groupSmall: row.groupSmall,
+        role: row.role,
+      });
+      if (assigned === undefined) delete (pub as Partial<typeof pub>).assignedClassroom;
       batch.set(
         publicDoc(region, studentId),
         {
-          ...publicPayload({
-            studentId,
-            name: row.name,
-            region,
-            classroom: motherClass,
-            groupLarge: row.groupLarge,
-            groupSmall: row.groupSmall,
-            role: row.role,
-          }),
+          ...pub,
           ...(options.seriesId ? { seriesIds: arrayUnion(options.seriesId) } : {}),
         },
         { merge: true }

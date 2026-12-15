@@ -19,6 +19,7 @@ interface Row {
   studentId: string;
   name: string;
   classroom: string;
+  assignedClassroom: string;
   groupLarge: string;
   groupSmall: string;
   role: string;
@@ -74,6 +75,7 @@ function buildRows(courses: Course[], records: StudentRecord[]): Row[] {
         studentId: rec.student.studentId,
         name: rec.student.name,
         classroom: rec.student.classroom,
+        assignedClassroom: rec.student.assignedClassroom ?? rec.student.addedByClassroom ?? '',
         groupLarge: rec.student.groupLarge,
         groupSmall: rec.student.groupSmall,
         role: rec.student.role,
@@ -163,7 +165,7 @@ function SeriesSection({
 
   const handleExport = () => {
     const header = [
-      '區域', '學員代碼', '母班', '大組', '小組', '身份', '姓名',
+      '區域', '學員代碼', '母班', '所屬教室', '大組', '小組', '身份', '姓名',
       ...courses.map((_c, i) => codeOf(i)),
       '完課數', '已學習時數(分)', '最後更新',
     ];
@@ -171,6 +173,7 @@ function SeriesSection({
       region,
       r.studentId,
       r.classroom,
+      r.assignedClassroom,
       r.groupLarge,
       r.groupSmall,
       r.role,
@@ -187,7 +190,7 @@ function SeriesSection({
 
   const handleExportDetail = () => {
     const header = [
-      '區域', '學員代碼', '姓名', '母班', '大組', '小組', '身份', '儲訓類別', '初培重培',
+      '區域', '學員代碼', '姓名', '母班', '所屬教室', '大組', '小組', '身份', '儲訓類別', '初培重培',
       '系列', '課程', '狀態', '已通過段數', '總段數', '已學習時數(分)', '最後更新',
     ];
     const body: (string | number)[][] = [];
@@ -202,6 +205,7 @@ function SeriesSection({
           rec.student.studentId,
           rec.student.name,
           rec.student.classroom,
+          rec.student.assignedClassroom ?? rec.student.addedByClassroom ?? '',
           rec.student.groupLarge,
           rec.student.groupSmall,
           rec.student.role,
@@ -278,6 +282,7 @@ function SeriesSection({
                   <th>學員代碼</th>
                   <th>姓名</th>
                   <th>母班</th>
+                  <th>所屬教室</th>
                   <th>大組</th>
                   <th>小組</th>
                   <th>身份</th>
@@ -298,6 +303,7 @@ function SeriesSection({
                       <strong>{r.name}</strong>
                     </td>
                     <td>{r.classroom}</td>
+                    <td>{r.assignedClassroom}</td>
                     <td>{r.groupLarge}</td>
                     <td>{r.groupSmall}</td>
                     <td>{r.role}</td>

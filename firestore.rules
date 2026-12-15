@@ -61,6 +61,7 @@ service cloud.firestore {
     // 單一教室窗口權限時，頂層索引必須與該權限一致（防止灌水 managedRegions 等）
     function classroomIndexesOk(data) {
       return data.get('managedRegions', []) == []
+        && data.get('classroomRegions', []) == [data.grants[0].get('region', '')]
         && data.get('regionRecordSeriesIds', null) == null
         && data.get('classroomScopes', [])
              == [data.grants[0].get('region', '') + '/' + data.grants[0].get('classroom', '')]
@@ -111,7 +112,7 @@ service cloud.firestore {
         && resource.data.grants[0].get('role', '') == 'classroom'
         && isRegionManagerOf(resource.data.grants[0].get('region', ''))
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['grants', 'managedRegions', 'classroomScopes', 'recordSeriesIds', 'regionRecordSeriesIds', 'updatedAt'])
+             .hasOnly(['grants', 'managedRegions', 'classroomScopes', 'classroomRegions', 'recordSeriesIds', 'regionRecordSeriesIds', 'updatedAt'])
         && request.resource.data.get('grants', []).size() == 1
         && request.resource.data.grants[0].get('id', '')
              == resource.data.grants[0].get('id', '')
@@ -230,29 +231,30 @@ service cloud.firestore {
       allow write: if isEditor();
     }
 
-    // 教室窗口範圍：母班對應（classroomKey）或自己加入（addedByClassroomKey）任一符合
+    // 教室窗口可見範圍：學員所屬教室（assignedClassroomKey）與窗口教室相同。
+    // 母班行政組織不等於所屬教室，不用來區分教室。
+    // addedByClassroomKey 為舊資料過渡判讀。
     function inClassroomScope(data) {
-      return data.get('classroomKey', '') in myAdmin().get('classroomScopes', [])
+      return data.get('assignedClassroomKey', '') in myAdmin().get('classroomScopes', [])
         || data.get('addedByClassroomKey', '') in myAdmin().get('classroomScopes', []);
     }
+    function isClassroomInRegion(region) {
+      return region in myAdmin().get('classroomRegions', []);
+    }
 
-    // 學員名單：只有編輯管理員可讀寫自己區／班（HQ 不開放）
+    // 學員名單：讀取依所屬教室分班（HQ 不開放）；
+    // 寫入不以保護別班為前提：同區教室窗口匯入時以檔案的教室欄為主。
     match /regions/{region}/students/{studentId} {
       allow get, list: if isEditor() && (
         isSuper()
         || isRegionManagerOf(region)
         || inClassroomScope(resource.data)
       );
-      allow create: if isEditor() && (
+      allow create, update: if isEditor() && (
         isSuper()
         || isRegionManagerOf(region)
+        || isClassroomInRegion(region)
         || inClassroomScope(request.resource.data)
-      );
-      // 編輯前後都必須在自己教室範圍內，不能把別人的學員改成自己的
-      allow update: if isEditor() && (
-        isSuper()
-        || isRegionManagerOf(region)
-        || (inClassroomScope(resource.data) && inClassroomScope(request.resource.data))
       );
       allow delete: if isEditor() && (
         isSuper()

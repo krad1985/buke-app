@@ -19,7 +19,7 @@ import { REGIONS } from '../../lib/regions';
 import type { AdminProfile, Series, Student } from '../../types';
 import type { RosterRow } from '../../lib/roster';
 
-const TEMPLATE_HEADER = ['學員代碼', '學員姓名', '母班行政組織', '大組', '小組', '身份別', '手機'];
+const TEMPLATE_HEADER = ['學員代碼', '學員姓名', '母班行政組織', '所屬教室', '大組', '小組', '身份別', '手機'];
 
 export default function StudentTab({ profile, series }: { profile: AdminProfile; series: Series[] }) {
   const fixedRegion =
@@ -95,7 +95,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     if (filtered.length === 0) return;
     const extraKeys = [...new Set(filtered.flatMap((s) => Object.keys(s.extra ?? {})))];
     const header = [
-      '區域', '學員代碼', '姓名', '手機', '母班', '大組', '小組', '身份',
+      '區域', '學員代碼', '姓名', '手機', '母班', '所屬教室', '大組', '小組', '身份',
       ...extraKeys, '系列',
     ];
     const body = filtered.map((s) => [
@@ -104,6 +104,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
       s.name,
       s.phone ?? '',
       s.classroom,
+      s.assignedClassroom ?? s.addedByClassroom ?? '',
       s.groupLarge,
       s.groupSmall,
       s.role,
@@ -159,6 +160,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
         s.studentId.includes(q) ||
         (s.phone ?? '').includes(q) ||
         s.classroom.includes(q) ||
+        (s.assignedClassroom ?? '').includes(q) ||
         s.groupSmall.includes(q)
       );
     });
@@ -293,18 +295,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     setError(null);
     try {
       const original = students?.find((s) => s.studentId === editing.studentId);
-      // 總管理員／區域窗口改母班＝重新對應，清除舊的加入來源，避免舊窗口仍看得到
-      const motherChanged = original && editing.classroom !== original.classroom;
-      await saveStudent(
-        {
-          ...editing,
-          seriesIds: editing.seriesIds ?? [],
-          ...(motherChanged && !fixedClassroom
-            ? { addedByClassroom: '', addedByClassroomKey: '' }
-            : {}),
-        },
-        original?.phone
-      );
+      await saveStudent({ ...editing, seriesIds: editing.seriesIds ?? [] }, original?.phone);
       setEditing(null);
       reload();
     } catch (e) {
@@ -416,7 +407,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                 rows={5}
                 value={text}
                 onChange={(e) => handleText(e.target.value)}
-                placeholder={'學員代碼\t學員姓名\t母班行政組織\t大組\t小組\t身份別\t手機'}
+                placeholder={'學員代碼\t學員姓名\t母班行政組織\t所屬教室\t大組\t小組\t身份別\t手機'}
               />
             </details>
 
@@ -431,6 +422,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                         <th>姓名</th>
                         <th>手機</th>
                         <th>母班</th>
+                        <th>所屬教室</th>
                         <th>大組</th>
                         <th>小組</th>
                         <th>身份</th>
@@ -443,6 +435,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                           <td>{r.name}</td>
                           <td className="mono">{r.phone || '—'}</td>
                           <td>{r.classroom}</td>
+                          <td>{r.assignedClassroom ?? (fixedClassroom || '—')}</td>
                           <td>{r.groupLarge}</td>
                           <td>{r.groupSmall}</td>
                           <td>{r.role}</td>
@@ -516,15 +509,24 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                   />
                 </label>
                 <label className="field">
-                  <span>母班</span>
+                  <span>母班行政組織</span>
                   <input
                     className="input"
                     value={editing.classroom}
                     onChange={(e) => setEditing({ ...editing, classroom: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>所屬教室</span>
+                  <input
+                    className="input"
+                    value={editing.assignedClassroom ?? editing.addedByClassroom ?? ''}
+                    onChange={(e) => setEditing({ ...editing, assignedClassroom: e.target.value })}
+                    placeholder="例：嘉義"
                     disabled={!!fixedClassroom}
                   />
                   {!!fixedClassroom && (
-                    <span className="hint">母班由區域窗口維護，教室窗口不能更改。</span>
+                    <span className="hint">所屬教室由區域窗口維護。</span>
                   )}
                 </label>
                 <label className="field">
@@ -666,6 +668,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                       <th>系列</th>
                       <th>手機</th>
                       <th>母班</th>
+                      <th>所屬教室</th>
                       <th>大組</th>
                       <th>小組</th>
                       <th>身份</th>
@@ -698,6 +701,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                         </td>
                         <td className="mono">{s.phone || ''}</td>
                         <td>{s.classroom}</td>
+                        <td>{s.assignedClassroom ?? s.addedByClassroom ?? ''}</td>
                         <td>{s.groupLarge}</td>
                         <td>{s.groupSmall}</td>
                         <td>{s.role}</td>
