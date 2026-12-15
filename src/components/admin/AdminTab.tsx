@@ -679,7 +679,7 @@ function GrantFields({
             className="input"
             value={grant.classroom}
             onChange={(e) => setGrant({ ...grant, classroom: e.target.value })}
-            placeholder="例：201"
+            placeholder="例：嘉義"
           />
         </label>
       )}

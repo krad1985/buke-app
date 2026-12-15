@@ -351,7 +351,7 @@ function ExtraRequestForm({
         )}
         <label className="field span2">
           <span>說明</span>
-          <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="例：我同時負責 202 教室" />
+          <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="例：我同時負責民雄教室" />
         </label>
       </div>
       {err && <p className="form-error">{err}</p>}

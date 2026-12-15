@@ -144,7 +144,7 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
                   className="input"
                   value={request.classroom}
                   onChange={(e) => setRequest({ ...request, classroom: e.target.value })}
-                  placeholder="例：201"
+                  placeholder="例：嘉義"
                 />
               </label>
             )}
@@ -182,7 +182,7 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
                 className="input"
                 value={request.note}
                 onChange={(e) => setRequest({ ...request, note: e.target.value })}
-                placeholder="例：我是北區 201 的班長"
+                placeholder="例：我負責嘉義教室"
               />
             </label>
           </>
