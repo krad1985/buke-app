@@ -410,7 +410,7 @@ export default function AdminTab({ profile, series }: Props) {
                             onClick={() => {
                               if (!window.confirm(`寄送密碼重設信到「${a.email}」？`)) return;
                               sendResetEmail(a.email)
-                                .then(() => setOk(`已寄出重設信到 ${a.email}。提醒對方：信件可能被分類到垃圾信件，記得去垃圾信件匣找一下。`))
+                                .then(() => setOk(`已寄出重設信到 ${a.email}。提醒對方：密碼重設信可能被歸到垃圾郵件，沒收到時請到垃圾郵件匣查看。`))
                                 .catch((e: unknown) => setError((e as Error).message));
                             }}
                           >
