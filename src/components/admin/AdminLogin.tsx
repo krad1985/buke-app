@@ -188,6 +188,10 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
           </>
         )}
 
+        {mode === 'register' && (
+          <p className="hint">提醒：系統寄出的信件（例如密碼重設信）可能被分類到垃圾信件，記得去垃圾信件匣找一下。</p>
+        )}
+
         {error && <p className="form-error">{error}</p>}
         {ok && <p className="form-ok">{ok}</p>}
 
