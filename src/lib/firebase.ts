@@ -18,4 +18,6 @@ export const firebaseConfig = {
 
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
+// 驗證信／密碼重設信使用繁體中文範本與中文重設頁面
+auth.languageCode = 'zh-TW';
 export const db = getFirestore(app);
