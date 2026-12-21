@@ -151,11 +151,11 @@ service cloud.firestore {
              .hasOnly(['grants', 'managedRegions', 'classroomScopes', 'classroomRegions', 'recordSeriesIds', 'regionRecordSeriesIds', 'updatedAt'])
         && request.resource.data.get('managedRegions', []) == resource.data.get('managedRegions', [])
         && request.resource.data.get('regionRecordSeriesIds', null) == resource.data.get('regionRecordSeriesIds', null)
-        && (request.resource.data.get('classroomScopes', []) == resource.data.get('classroomScopes', []) + [scope]
+        && (request.resource.data.get('classroomScopes', []) == resource.data.get('classroomScopes', []).concat([scope])
             || (scope in resource.data.get('classroomScopes', [])
                 && request.resource.data.get('classroomScopes', []) == resource.data.get('classroomScopes', [])))
         && (request.resource.data.get('classroomRegions', []) == resource.data.get('classroomRegions', [])
-            || request.resource.data.get('classroomRegions', []) == resource.data.get('classroomRegions', []) + [added.get('region', '')])
+            || request.resource.data.get('classroomRegions', []) == resource.data.get('classroomRegions', []).concat([added.get('region', '')]))
         && ((added.get('recordSeriesIds', null) == null
               && request.resource.data.get('recordSeriesIds', null) == null)
             || (resource.data.get('recordSeriesIds', null) == null
@@ -163,8 +163,9 @@ service cloud.firestore {
             || (request.resource.data.get('recordSeriesIds', null) is list
               && request.resource.data.recordSeriesIds.hasAll(resource.data.get('recordSeriesIds', []))
               && request.resource.data.recordSeriesIds.hasAll(added.get('recordSeriesIds', []))
+              && added.get('recordSeriesIds', null) is list
               && request.resource.data.recordSeriesIds.hasOnly(
-                   resource.data.get('recordSeriesIds', []) + added.get('recordSeriesIds', []))));
+                   resource.data.get('recordSeriesIds', []).concat(added.get('recordSeriesIds', [])))));
     }
 
     // 區域窗口只能切換 enabled
