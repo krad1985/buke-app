@@ -127,7 +127,7 @@ export default function AdminTab({ profile, series }: Props) {
         superAdmin,
         grants: superAdmin ? [] : [grant],
       });
-      setOk(`已建立「${email}」，並寄出帳號開通說明。`);
+      setOk(`已建立「${email}」。請把帳號與密碼轉交本人，登入後可自行改密碼。`);
       setEmail('');
       setName('');
       setPass('');
