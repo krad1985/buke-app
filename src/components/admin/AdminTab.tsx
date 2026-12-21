@@ -17,6 +17,7 @@ import {
   type ExtraRequestDoc,
 } from '../../lib/admins';
 import { REGIONS } from '../../lib/regions';
+import BatchClassroomImport from './BatchClassroomImport';
 import ClassroomNameInput from './ClassroomNameInput';
 import type { AdminGrant, AdminProfile, AdminRole, Series } from '../../types';
 
@@ -466,6 +467,14 @@ export default function AdminTab({ profile, series }: Props) {
           />
         )}
       </div>
+
+      <BatchClassroomImport
+        profile={profile}
+        series={series}
+        admins={admins ?? []}
+        pending={pending ?? []}
+        onDone={reload}
+      />
 
       <div className="panel mt-16">
         <h3>{isSuper ? '新增管理員' : '新增教室窗口'}</h3>

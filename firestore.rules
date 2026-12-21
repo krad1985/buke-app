@@ -125,6 +125,48 @@ service cloud.firestore {
         && classroomIndexesOk(request.resource.data);
     }
 
+
+    // 區域窗口為既有帳號追加教室窗口權限（批次建立時挑出確認）：
+    // 原有權限原樣保留、只能在最後追加一個自己區的教室窗口，索引只能多這一筆。
+    // 典型情境：區域窗口本人兼任教室窗口。
+    function regionAddClassroomGrant() {
+      let old = resource.data.get('grants', []);
+      let grants = request.resource.data.get('grants', []);
+      let added = grants[grants.size() - 1];
+      let scope = added.get('region', '') + '/' + added.get('classroom', '');
+      return isEditor()
+        && resource.data.get('superAdmin', false) == false
+        && resource.data.get('pending', false) == false
+        && old.size() >= 1 && old.size() <= 3
+        && grants.size() == old.size() + 1
+        && grants[0] == old[0]
+        && (old.size() < 2 || grants[1] == old[1])
+        && (old.size() < 3 || grants[2] == old[2])
+        && added.get('role', '') == 'classroom'
+        && isRegionManagerOf(added.get('region', ''))
+        && added.get('classroom', '') != ''
+        && added.get('seriesIds', []) == []
+        && recordScopeOk(added)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['grants', 'managedRegions', 'classroomScopes', 'classroomRegions', 'recordSeriesIds', 'regionRecordSeriesIds', 'updatedAt'])
+        && request.resource.data.get('managedRegions', []) == resource.data.get('managedRegions', [])
+        && request.resource.data.get('regionRecordSeriesIds', null) == resource.data.get('regionRecordSeriesIds', null)
+        && (request.resource.data.get('classroomScopes', []) == resource.data.get('classroomScopes', []) + [scope]
+            || (scope in resource.data.get('classroomScopes', [])
+                && request.resource.data.get('classroomScopes', []) == resource.data.get('classroomScopes', [])))
+        && (request.resource.data.get('classroomRegions', []) == resource.data.get('classroomRegions', [])
+            || request.resource.data.get('classroomRegions', []) == resource.data.get('classroomRegions', []) + [added.get('region', '')])
+        && ((added.get('recordSeriesIds', null) == null
+              && request.resource.data.get('recordSeriesIds', null) == null)
+            || (resource.data.get('recordSeriesIds', null) == null
+              && request.resource.data.get('recordSeriesIds', null) == null)
+            || (request.resource.data.get('recordSeriesIds', null) is list
+              && request.resource.data.recordSeriesIds.hasAll(resource.data.get('recordSeriesIds', []))
+              && request.resource.data.recordSeriesIds.hasAll(added.get('recordSeriesIds', []))
+              && request.resource.data.recordSeriesIds.hasOnly(
+                   resource.data.get('recordSeriesIds', []) + added.get('recordSeriesIds', []))));
+    }
+
     // 區域窗口只能切換 enabled
     function regionToggle() {
       return isEditor()
@@ -164,7 +206,7 @@ service cloud.firestore {
         )
       );
 
-      allow update: if isSuper() || regionApproval() || regionToggle() || regionGrantEdit();
+      allow update: if isSuper() || regionApproval() || regionToggle() || regionGrantEdit() || regionAddClassroomGrant();
       allow delete: if isSuper() || regionDelete();
     }
 

@@ -235,7 +235,7 @@ function validateGrant(grant: Omit<AdminGrant, 'id'>): void {
   }
 }
 
-export async function createAdmin(input: NewAdminInput): Promise<void> {
+export async function createAdmin(input: NewAdminInput): Promise<string> {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) {
     throw new Error('請填有效的電子郵件。');
   }
@@ -259,6 +259,7 @@ export async function createAdmin(input: NewAdminInput): Promise<void> {
     target: input.email.trim(),
     detail: { superAdmin: input.superAdmin, grants: input.grants.length },
   });
+  return uid;
 }
 
 /** 自助註冊：建立帳號並留下待核准的申請 */
