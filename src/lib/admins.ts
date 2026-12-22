@@ -10,7 +10,17 @@ import {
   signOut,
   updatePassword,
 } from 'firebase/auth';
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  runTransaction,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import { auth, db, firebaseConfig } from './firebase';
 import { isRegionName } from './regions';
 import { logEvent } from './audit';
@@ -94,13 +104,13 @@ export function normalizeProfile(raw: Record<string, unknown>, activeGrantId: st
   const superAdmin = raw.superAdmin === true || legacyRole === 'super' || legacyRole === 'course';
 
   let grants: AdminGrant[] = Array.isArray(raw.grants)
-    ? (raw.grants as AdminGrant[]).map((g) => ({ ...g, id: g.id ?? rid() }))
+    ? (raw.grants as AdminGrant[]).map((g, i) => ({ ...g, id: g.id ?? `grant-${i}` }))
     : [];
 
   if (grants.length === 0 && legacyRole && legacyRole !== 'super' && legacyRole !== 'course') {
     grants = [
       {
-        id: rid(),
+        id: 'legacy',
         role: legacyRole as AdminGrant['role'],
         region: (raw.region as string) ?? '',
         classroom: (raw.classroom as string) ?? '',
@@ -149,12 +159,35 @@ export function watchAuth(cb: (uid: string | null) => void): () => void {
   return onAuthStateChanged(auth, (user) => cb(user?.uid ?? null));
 }
 
+/** 即時監聽自己的管理員文件：權限／啟停／待核准狀態變化立刻反映到畫面 */
+export function watchProfile(
+  uid: string,
+  cb: (profile: AdminProfile | null) => void,
+  onError?: () => void
+): () => void {
+  return onSnapshot(
+    adminRef(uid),
+    (snap) => {
+      if (!snap.exists()) {
+        cb(null);
+        return;
+      }
+      cb(normalizeProfile({ ...(snap.data() as Record<string, unknown>), account: uid }));
+    },
+    () => onError?.()
+  );
+}
+
 export async function loginAdmin(email: string, pass: string): Promise<AdminProfile> {
   const cred = await signInWithEmailAndPassword(auth, email.trim(), pass);
   const profile = await loadProfile(cred.user.uid);
   if (!profile) {
     await signOut(auth);
     throw new Error('這個帳號還沒有設定權限，請聯絡總管理員。');
+  }
+  if (profile.pending) {
+    // 待核准帳號 enabled=false 是正常狀態，交給等待核准畫面顯示
+    return profile;
   }
   if (profile.enabled === false) {
     await signOut(auth);
@@ -195,16 +228,30 @@ export async function bootstrapAdmin(email: string, pass: string, name: string):
 }
 
 /** 用第二個 App 建立帳號，避免把目前登入者擠掉 */
-async function createAuthAccount(email: string, pass: string): Promise<string> {
+async function createAuthAccount(
+  email: string,
+  pass: string
+): Promise<{ uid: string; finish: (ok: boolean) => Promise<void> }> {
   const secondary = initializeApp(firebaseConfig, `creator-${Math.random().toString(36).slice(2, 9)}`);
+  const secondaryAuth = getAuth(secondary);
   try {
-    const secondaryAuth = getAuth(secondary);
     const cred = await createUserWithEmailAndPassword(secondaryAuth, email.trim(), pass);
     const uid = cred.user.uid;
-    await signOut(secondaryAuth);
-    return uid;
-  } finally {
+    return {
+      uid,
+      // 權限文件寫入失敗時刪掉剛建的登入帳號，避免 email 被占用又查不到人
+      finish: async (ok: boolean) => {
+        try {
+          if (!ok) await cred.user.delete().catch(() => undefined);
+          else await signOut(secondaryAuth).catch(() => undefined);
+        } finally {
+          await deleteApp(secondary).catch(() => undefined);
+        }
+      },
+    };
+  } catch (err) {
     await deleteApp(secondary).catch(() => undefined);
+    throw err;
   }
 }
 
@@ -243,17 +290,23 @@ export async function createAdmin(input: NewAdminInput): Promise<string> {
   if (!input.superAdmin && input.grants.length === 0) throw new Error('至少要給一個權限。');
   for (const g of input.grants) validateGrant(g);
 
-  const uid = await createAuthAccount(input.email, input.pass);
-  await setDoc(adminRef(uid), {
-    account: uid,
-    email: input.email.trim(),
-    name: input.name.trim() || input.email.trim(),
-    superAdmin: input.superAdmin,
-    grants: input.grants.map((g) => ({ ...cleanGrant(g), id: rid() })),
-    ...scopesOf(input.grants),
-    enabled: true,
-    createdAt: Date.now(),
-  });
+  const { uid, finish } = await createAuthAccount(input.email, input.pass);
+  try {
+    await setDoc(adminRef(uid), {
+      account: uid,
+      email: input.email.trim(),
+      name: input.name.trim() || input.email.trim(),
+      superAdmin: input.superAdmin,
+      grants: input.grants.map((g) => ({ ...cleanGrant(g), id: rid() })),
+      ...scopesOf(input.grants),
+      enabled: true,
+      createdAt: Date.now(),
+    });
+  } catch (err) {
+    await finish(false);
+    throw err;
+  }
+  await finish(true);
   logEvent({
     action: 'admin.create',
     target: input.email.trim(),
@@ -270,6 +323,13 @@ export async function registerAdmin(
   request: AdminRequest
 ): Promise<AdminProfile> {
   if (pass.length < 6) throw new Error('密碼至少 6 個字元。');
+  // 先驗證申請內容再建帳號，避免留下無法核准的待審帳號
+  validateGrant({
+    role: request.role,
+    region: request.role === 'series' ? '' : request.region.trim(),
+    classroom: request.role === 'classroom' ? request.classroom.trim() : '',
+    seriesIds: request.role === 'series' ? request.seriesIds : [],
+  });
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), pass);
   const uid = cred.user.uid;
   const docData = {
@@ -362,18 +422,26 @@ export async function addGrant(
   grant: Omit<AdminGrant, 'id'>
 ): Promise<boolean> {
   validateGrant(grant);
-  const snap = await getDoc(adminRef(account));
-  if (!snap.exists()) throw new Error('查不到這個帳號。');
-  const profile = normalizeProfile({ ...(snap.data() as Record<string, unknown>), account });
-  if (profile.grants.some((g) => sameGrant(g, grant))) return false;
   const cleaned = cleanGrant(grant);
-  await updateDoc(adminRef(account), {
-    grants: [...profile.grants, { ...cleaned, id: rid() }],
-    ...scopesOf([...profile.grants, cleaned]),
-    updatedAt: Date.now(),
+  // 用 transaction 讀-改-寫，避免兩人同時追加權限時互相覆蓋
+  const result = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(adminRef(account));
+    if (!snap.exists()) throw new Error('查不到這個帳號。');
+    const profile = normalizeProfile({ ...(snap.data() as Record<string, unknown>), account });
+    if (profile.grants.some((g) => sameGrant(g, grant))) {
+      return { added: false, email: profile.email };
+    }
+    tx.update(adminRef(account), {
+      grants: [...profile.grants, { ...cleaned, id: rid() }],
+      ...scopesOf([...profile.grants, cleaned]),
+      updatedAt: Date.now(),
+    });
+    return { added: true, email: profile.email };
   });
-  logEvent({ action: 'admin.grant_add', target: profile.email, detail: { role: grant.role, region: grant.region, classroom: grant.classroom } });
-  return true;
+  if (result.added) {
+    logEvent({ action: 'admin.grant_add', target: result.email, detail: { role: grant.role, region: grant.region, classroom: grant.classroom } });
+  }
+  return result.added;
 }
 
 /** 編輯既有權限（總管理員可改全部；區域窗口只能改自己區教室窗口的記錄系列範圍，規則把關） */
@@ -459,13 +527,16 @@ export async function submitExtraRequest(
   req: Omit<AdminGrant, 'id'> & { note: string }
 ): Promise<void> {
   validateGrant(req);
-  const snap = await getDoc(reqRef(uid)).catch(() => null);
-  const existing = (snap?.data() as { items?: ExtraRequest[] } | undefined)?.items ?? [];
-  if (existing.some((i) => sameGrant(i, req))) {
-    throw new Error('你已經送出過相同的權限申請，請等候核准。');
-  }
   const item: ExtraRequest = { ...cleanGrant(req), id: rid(), at: Date.now() };
-  await setDoc(reqRef(uid), { uid, email, name, items: [...existing, item] }, { merge: true });
+  // 用 transaction 讀-改-寫，避免同時送出申請時互相覆蓋
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(reqRef(uid));
+    const existing = (snap.data() as { items?: ExtraRequest[] } | undefined)?.items ?? [];
+    if (existing.some((i) => sameGrant(i, req))) {
+      throw new Error('你已經送出過相同的權限申請，請等候核准。');
+    }
+    tx.set(reqRef(uid), { uid, email, name, items: [...existing, item] }, { merge: true });
+  });
 }
 
 export async function listExtraRequests(): Promise<ExtraRequestDoc[]> {
@@ -479,12 +550,12 @@ export async function approveExtraRequest(
   uid: string,
   itemId: string,
   recordSeriesIds?: string[]
-): Promise<void> {
+): Promise<boolean> {
   const snap = await getDoc(reqRef(uid));
   const items = (snap.data() as { items?: ExtraRequest[] } | undefined)?.items ?? [];
   const item = items.find((i) => i.id === itemId);
   if (!item) throw new Error('找不到這筆申請。');
-  await addGrant(uid, {
+  const added = await addGrant(uid, {
     role: item.role,
     region: item.region,
     classroom: item.classroom,
@@ -492,6 +563,7 @@ export async function approveExtraRequest(
     recordSeriesIds: item.role === 'series' ? undefined : recordSeriesIds,
   });
   await setDoc(reqRef(uid), { items: items.filter((i) => i.id !== itemId) }, { merge: true });
+  return added;
 }
 
 export async function rejectExtraRequest(uid: string, itemId: string): Promise<void> {

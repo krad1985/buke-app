@@ -42,7 +42,7 @@ export default function QuizPanel({
   const exhausted = attemptsLeft <= 0;
 
   const toggle = (qid: string, key: string, multiple: boolean) => {
-    if (result) return;
+    if (result || exhausted) return;
     setSelected((prev) => {
       const current = prev[qid] ?? [];
       if (!multiple) return { ...prev, [qid]: [key] };
@@ -104,7 +104,7 @@ export default function QuizPanel({
                         .filter(Boolean)
                         .join(' ')}
                       onClick={() => toggle(q.qid, opt.key, multiple)}
-                      disabled={!!result}
+                      disabled={!!result || exhausted}
                       aria-pressed={isSelected}
                     >
                       <span className="opt-key">{opt.key}</span>
@@ -130,12 +130,16 @@ export default function QuizPanel({
             <button
               type="button"
               className="btn primary"
-              disabled={!answeredAll}
+              disabled={!answeredAll || exhausted}
               onClick={() => onCheck(selected)}
             >
               送出答案
             </button>
-            {!answeredAll && <span className="hint">每題都要作答才能送出</span>}
+            {exhausted ? (
+              <span className="hint">作答次數已用完，請重看本段。</span>
+            ) : (
+              !answeredAll && <span className="hint">每題都要作答才能送出</span>
+            )}
             <button type="button" className="btn ghost" onClick={onRewatch}>
               重看本段
             </button>

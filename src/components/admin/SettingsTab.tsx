@@ -18,6 +18,7 @@ export default function SettingsTab() {
   const toggle = async (value: boolean) => {
     setError(null);
     setMessage(null);
+    const prev = settings;
     const next = { ...(settings ?? { allowGuestView: true }), allowGuestView: value };
     setSettings(next);
     try {
@@ -25,6 +26,7 @@ export default function SettingsTab() {
       logEvent({ action: 'settings.update', detail: { allowGuestView: value } });
       setMessage('已更新。');
     } catch (e) {
+      setSettings(prev);
       setError('儲存失敗：' + (e as Error).message);
     }
   };

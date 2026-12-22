@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { saveLocal } from './progress';
+import { saveLocal, validPassedCount } from './progress';
 import type { Course, CourseProgress, Student } from '../types';
 
 /**
@@ -35,6 +35,8 @@ export async function saveProgressFor(
 export interface StudentRecord {
   student: Student;
   progress: Record<string, CourseProgress>;
+  /** 進度讀取失敗（progress 為空不代表未開始，呼叫端要提示） */
+  loadError?: boolean;
 }
 
 /** 讀取多位學員在單一課程的進度（同組進度用） */
@@ -76,7 +78,7 @@ export async function loadRegionRecords(region: string, students: Student[]): Pr
           });
           return { student, progress };
         } catch {
-          return { student, progress: {} };
+          return { student, progress: {}, loadError: true };
         }
       })
     );
@@ -89,7 +91,7 @@ export function completedCourses(progress: Record<string, CourseProgress>, cours
   return courses
     .filter((c) => {
       const p = progress[c.courseId];
-      return p && c.segments.length > 0 && p.passed.length >= c.segments.length;
+      return p && c.segments.length > 0 && validPassedCount(p.passed, c.segments.length) >= c.segments.length;
     })
     .map((c) => c.title);
 }

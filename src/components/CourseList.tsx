@@ -1,4 +1,5 @@
 import { fmtDuration } from '../lib/format';
+import { validPassedCount } from '../lib/progress';
 import type { Course, CourseProgress, Series } from '../types';
 
 interface Props {
@@ -65,7 +66,7 @@ export default function CourseList({ courses, seriesList, progress, onSelect }: 
 
   const completed = courses.filter((course) => {
     const total = course.segments.length;
-    return total > 0 && (progress[course.courseId]?.passed.length ?? 0) >= total;
+    return total > 0 && validPassedCount(progress[course.courseId]?.passed, total) >= total;
   }).length;
 
   return (
@@ -85,7 +86,7 @@ export default function CourseList({ courses, seriesList, progress, onSelect }: 
             {g.items.map((course) => {
               const p = progress[course.courseId];
               const total = course.segments.length;
-              const done = p?.passed.length ?? 0;
+              const done = validPassedCount(p?.passed, total);
               const watched = p?.watchedSec ?? 0;
               const state = done >= total && total > 0 ? '已完成' : done > 0 ? '進行中' : '未開始';
               const stateKey = done >= total && total > 0 ? 'done' : done > 0 ? 'doing' : 'idle';

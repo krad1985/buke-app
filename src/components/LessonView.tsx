@@ -5,6 +5,7 @@ import { createPlayer, SEEK_HOLD_MS, type PlayerHandle } from '../lib/player';
 import { courseVideo } from '../lib/video';
 import { listPublicStudentsInRegion } from '../lib/roster';
 import { loadCourseProgresses } from '../lib/progressRepo';
+import { validPassedCount } from '../lib/progress';
 import type { AnswerRecord, Course, CourseProgress, Segment, Student } from '../types';
 import QuizPanel, { type QuizResult } from './QuizPanel';
 import SegmentList from './SegmentList';
@@ -25,7 +26,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
   const video = useMemo(() => courseVideo(course), [course]);
 
   const [phase, setPhase] = useState<Phase>(() =>
-    segments.length > 0 && saved.passed.length >= segments.length ? 'finished' : 'intro'
+    segments.length > 0 && validPassedCount(saved.passed, segments.length) >= segments.length ? 'finished' : 'intro'
   );
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -335,7 +336,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
           .map((s) => ({
             name: s.name,
             me: s.studentId === student.studentId,
-            passed: progress[s.studentId]?.passed.length ?? 0,
+            passed: validPassedCount(progress[s.studentId]?.passed, segments.length),
             total: segments.length,
           }))
           .sort((a, b) => b.passed - a.passed || a.name.localeCompare(b.name))
@@ -488,7 +489,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
   );
   const outOfRange =
     duration > 0 && activeSeg ? activeSeg.startSec >= duration : false;
-  const totalDone = passed.length;
+  const totalDone = validPassedCount(passed, segments.length);
   const shownTime = scrub ?? currentTime;
   /** 原生全螢幕或偽全螢幕（iOS）任一種都算「全螢幕中」 */
   const inFull = isFull || pseudoFull;

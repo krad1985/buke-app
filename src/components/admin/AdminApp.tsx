@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import AdminLogin from './AdminLogin';
 import AdminTab from './AdminTab';
 import CourseTab from './CourseTab';
@@ -11,7 +11,7 @@ import StatsTab from './StatsTab';
 import CourseViewTab from './CourseViewTab';
 import ClassroomNameInput from './ClassroomNameInput';
 import { setAuditOwner } from '../../lib/audit';
-import { addGrant, applyActive, loadProfile, logoutAdmin, roleLabel, submitExtraRequest, watchAuth } from '../../lib/admins';
+import { addGrant, applyActive, loadProfile, logoutAdmin, roleLabel, submitExtraRequest, watchAuth, watchProfile } from '../../lib/admins';
 import { listSeries } from '../../lib/series';
 import { REGIONS } from '../../lib/regions';
 import type { AdminGrant, AdminProfile, Series } from '../../types';
@@ -51,41 +51,82 @@ export default function AdminApp() {
     setAuditOwner(profile?.owner ?? '');
   }, [profile]);
 
+  // 即時監聽自己的管理員文件：權限被改、停用、核准通過都立刻反映，不必重新登入
+  const activeGrantIdRef = useRef<string | null>(null);
+  const tabRef = useRef<TabId>('courses');
   useEffect(() => {
-    const unsub = watchAuth(async (uid) => {
+    let unsubProfile: (() => void) | null = null;
+    let hadProfile = false;
+    let firstSnapshot = true;
+    const unsubAuth = watchAuth((uid) => {
+      unsubProfile?.();
+      unsubProfile = null;
+      hadProfile = false;
+      firstSnapshot = true;
       if (!uid) {
         setProfile(null);
         setChecking(false);
         return;
       }
-      try {
-        const p = await loadProfile(uid);
-        if (!p) {
-          // 剛註冊、文件還沒寫入時會走到這裡；不要強制登出，否則會打斷註冊流程
+      unsubProfile = watchProfile(
+        uid,
+        (raw) => {
+          if (!raw) {
+            // 剛註冊、文件還沒寫入時不要強制登出，否則會打斷註冊流程；
+            // 原本有文件卻被刪除（權限被移除）才登出回登入畫面
+            if (hadProfile) void logoutAdmin().catch(() => undefined);
+            setProfile(null);
+            setChecking(false);
+            return;
+          }
+          hadProfile = true;
+          if (raw.enabled === false && raw.pending !== true) {
+            void logoutAdmin().catch(() => undefined);
+            setProfile(null);
+            setChecking(false);
+            return;
+          }
+          // 保留目前身分與分頁；身分被移除或分頁不再可用時才切回預設
+          const current = activeGrantIdRef.current;
+          const keepActive =
+            current === '__super'
+              ? raw.superAdmin
+              : !!current && raw.grants.some((g) => g.id === current);
+          const nextActive = keepActive
+            ? current
+            : raw.superAdmin && !raw.grants.length
+              ? '__super'
+              : raw.grants[0]?.id ?? null;
+          const next = applyActive(raw, nextActive);
+          activeGrantIdRef.current = nextActive;
+          setActiveGrantId(nextActive);
+          setProfile(next);
+          if (firstSnapshot || !TABS_BY_ROLE[next.role].includes(tabRef.current)) {
+            tabRef.current = TABS_BY_ROLE[next.role][0];
+            setTab(tabRef.current);
+          }
+          firstSnapshot = false;
+          setChecking(false);
+        },
+        () => {
           setProfile(null);
-        } else if (p.enabled === false && p.pending !== true) {
-          await logoutAdmin();
-          setProfile(null);
-        } else {
-          setProfile(p);
-          setActiveGrantId(p.superAdmin && !p.grants.length ? '__super' : p.grants[0]?.id ?? null);
-          setTab(TABS_BY_ROLE[p.role][0]);
+          setChecking(false);
         }
-      } catch {
-        setProfile(null);
-      } finally {
-        setChecking(false);
-      }
+      );
     });
-    return unsub;
+    return () => {
+      unsubProfile?.();
+      unsubAuth();
+    };
   }, []);
 
+  const profileAccount = profile?.account;
   useEffect(() => {
-    if (!profile) return;
+    if (!profileAccount) return;
     listSeries()
       .then(setSeries)
       .catch(() => undefined);
-  }, [profile]);
+  }, [profileAccount]);
 
   const reloadSeries = () => {
     listSeries()
@@ -97,14 +138,18 @@ export default function AdminApp() {
     if (!profile) return;
     const next = applyActive(profile, id);
     setProfile(next);
+    activeGrantIdRef.current = id;
     setActiveGrantId(id);
-    setTab(TABS_BY_ROLE[next.role][0]);
+    tabRef.current = TABS_BY_ROLE[next.role][0];
+    setTab(tabRef.current);
   };
 
   const handleSignedIn = (p: AdminProfile) => {
     setProfile(p);
-    setActiveGrantId(p.superAdmin && !p.grants.length ? '__super' : p.grants[0]?.id ?? null);
-    setTab(TABS_BY_ROLE[p.role][0]);
+    activeGrantIdRef.current = p.superAdmin && !p.grants.length ? '__super' : p.grants[0]?.id ?? null;
+    setActiveGrantId(activeGrantIdRef.current);
+    tabRef.current = TABS_BY_ROLE[p.role][0];
+    setTab(tabRef.current);
     reloadSeries();
   };
 
@@ -170,7 +215,7 @@ export default function AdminApp() {
               key={id}
               className={`tab ${tab === id ? 'active' : ''}`}
               aria-current={tab === id ? 'page' : undefined}
-              onClick={() => setTab(id)}
+              onClick={() => { tabRef.current = id; setTab(id); }}
             >
               {TAB_LABELS[id]}
             </button>
@@ -240,7 +285,7 @@ export default function AdminApp() {
         <AdminTab profile={profile} series={series} />
       )}
       {tab === 'settings' && profile.role === 'super' && <SettingsTab />}
-      {tab === 'password' && <PasswordTab profile={profile} onChanged={handleSignedIn} />}
+      {tab === 'password' && <PasswordTab profile={profile} onChanged={() => undefined} />}
     </div>
   );
 }

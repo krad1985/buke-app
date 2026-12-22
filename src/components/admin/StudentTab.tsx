@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { downloadCsv } from '../../lib/csv';
 import { listAllCourses } from '../../lib/coursesRepo';
 import { loadRegionRecords } from '../../lib/progressRepo';
+import { validPassedCount } from '../../lib/progress';
 import { segmentSeconds } from '../../lib/format';
 import {
   deleteStudent,
   deleteStudents,
   importRoster,
+  isValidPhone,
   isVisibleToClassroom,
   listStudentsInRegion,
+  normalizePhone,
   parseRosterFile,
   parseRosterText,
   saveStudent,
@@ -70,7 +73,31 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
   const [editing, setEditing] = useState<Student | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [listMessage, setListMessage] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const editingRef = useRef<HTMLDivElement>(null);
+  const editErrorRef = useRef<HTMLParagraphElement>(null);
+  const listMessageRef = useRef<HTMLDivElement>(null);
+
+  // 編輯面板在列表上方，從長列表下方按編輯時捲到面板
+  const editingId = editing?.studentId;
+  useEffect(() => {
+    if (editingId) {
+      editingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [editingId]);
+  useEffect(() => {
+    if (editError) {
+      editErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [editError]);
+  useEffect(() => {
+    if (listMessage || listError) {
+      listMessageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [listMessage, listError]);
 
   const reload = useCallback(() => {
     if (!region) {
@@ -85,7 +112,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
       })
       .catch((e: unknown) => {
         setStudents([]);
-        setError('讀取名單失敗：' + (e as Error).message);
+        setListError('讀取名單失敗：' + (e as Error).message);
       });
   }, [region, fixedClassroom]);
 
@@ -281,13 +308,23 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     if (selected.length === 0) return;
     if (!window.confirm(`刪除選取的 ${selected.length} 位學員（含學習進度）？`)) return;
     setBusy(true);
+    setListMessage(null);
+    setListError(null);
     try {
-      await deleteStudents(region, selected);
-      logEvent({ action: 'roster.delete', target: region, detail: { count: selected.length, exported: false } });
-      reload();
+      const result = await deleteStudents(region, selected);
+      logEvent({ action: 'roster.delete', target: region, detail: { count: result.deleted, exported: false } });
+      if (result.failed.length > 0) {
+        setListError(
+          `已刪除 ${result.deleted} 位，${result.failed.length} 位刪除失敗：` +
+            result.failed.map((f) => `${f.studentId}（${f.message}）`).join('、')
+        );
+      } else {
+        setListMessage(`已刪除 ${result.deleted} 位學員。`);
+      }
     } catch (e) {
-      setError('刪除失敗：' + (e as Error).message);
+      setListError('刪除失敗：' + (e as Error).message);
     } finally {
+      reload();
       setBusy(false);
     }
   };
@@ -302,11 +339,11 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     if (chosen.length === 0) return;
 
     setBusy(true);
-    setError(null);
-    setMessage(null);
+    setListError(null);
+    setListMessage(null);
     const loaded = await Promise.all([listAllCourses(), loadRegionRecords(region, chosen)]).catch(
       (e: unknown) => {
-        setError('讀取學習資料失敗，已取消，未刪除任何資料：' + (e instanceof Error ? e.message : String(e)));
+        setListError('讀取學習資料失敗，已取消，未刪除任何資料：' + (e instanceof Error ? e.message : String(e)));
         return null;
       }
     );
@@ -318,7 +355,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
 
     const extraKeys = extraKeysOf(chosen);
     const header = [
-      '區域', '學員代碼', '姓名', '母班', '時段', '大組', '小組', '身份', '系列',
+      '區域', '學員代碼', '姓名', '手機', '母班', '所屬教室', '時段', '大組', '小組', '身份', '系列',
       ...extraKeys,
       ...courseList.map((c) => `${c.title}（進度）`),
       '完課數', '學習時數(分)', '最後更新',
@@ -331,7 +368,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
       const cells = courseList.map((c) => {
         const p = rec.progress[c.courseId];
         const total = c.segments.length;
-        const passed = p?.passed.length ?? 0;
+        const passed = validPassedCount(p?.passed, total);
         if (p) {
           sec += p.watchedSec ?? segmentSeconds(c.segments, p.passed);
           if (p.updatedAt > last) last = p.updatedAt;
@@ -346,7 +383,9 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
         region,
         s.studentId,
         s.name,
+        s.phone ?? '',
         s.classroom,
+        s.assignedClassroom ?? s.addedByClassroom ?? '',
         s.classSlot ?? '',
         s.groupLarge,
         s.groupSmall,
@@ -370,34 +409,58 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     );
     if (!ok) {
       setBusy(false);
-      setMessage(`已匯出 ${chosen.length} 位學員，尚未刪除。`);
+      setListMessage(`已匯出 ${chosen.length} 位學員，尚未刪除。`);
       logEvent({ action: 'records.export', target: region, detail: { kind: '結業封存', rows: body.length, deleted: false } });
       return;
     }
 
     try {
-      await deleteStudents(region, selected);
-      logEvent({ action: 'roster.delete', target: region, detail: { count: selected.length, exported: true } });
-      setMessage(`已匯出並刪除 ${chosen.length} 位學員。`);
-      reload();
+      const result = await deleteStudents(region, selected);
+      logEvent({ action: 'roster.delete', target: region, detail: { count: result.deleted, exported: true } });
+      if (result.failed.length > 0) {
+        setListError(
+          `封存檔已下載；已刪除 ${result.deleted} 位，${result.failed.length} 位刪除失敗：` +
+            result.failed.map((f) => `${f.studentId}（${f.message}）`).join('、')
+        );
+      } else {
+        setListMessage(`已匯出並刪除 ${result.deleted} 位學員。`);
+      }
     } catch (e) {
-      setError('刪除失敗（封存檔已下載，可放心重試）：' + (e as Error).message);
+      setListError('刪除失敗（封存檔已下載，可放心重試）：' + (e as Error).message);
     } finally {
+      reload();
       setBusy(false);
     }
   };
 
   const handleSaveEdit = async () => {
     if (!editing) return;
+    const name = editing.name.trim();
+    if (!name) {
+      setEditError('姓名不可空白。');
+      return;
+    }
+    const rawPhone = (editing.phone ?? '').trim();
+    const phone = rawPhone ? normalizePhone(rawPhone) : '';
+    if (rawPhone && !isValidPhone(phone)) {
+      setEditError('手機格式不對，請確認後再儲存。');
+      return;
+    }
     setBusy(true);
-    setError(null);
+    setEditError(null);
+    setListMessage(null);
+    setListError(null);
     try {
       const original = students?.find((s) => s.studentId === editing.studentId);
-      await saveStudent({ ...editing, seriesIds: editing.seriesIds ?? [] }, original?.phone);
+      await saveStudent(
+        { ...editing, name, phone, seriesIds: editing.seriesIds ?? [] },
+        original?.phone
+      );
       setEditing(null);
+      setListMessage(`已儲存「${name}」。`);
       reload();
     } catch (e) {
-      setError('儲存失敗：' + (e as Error).message);
+      setEditError('儲存失敗：' + (e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -415,6 +478,8 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
               style={{ width: 130 }}
               value={region}
               onChange={(e) => {
+                // 切換區域當下立即清空選取，避免新名單載入前誤刪新區域同代碼學員
+                setSelected([]);
                 setRegion(e.target.value);
                 setPrefRegion(e.target.value);
               }}
@@ -576,14 +641,21 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
           </div>
 
           {editing && (
-            <div className="panel mt-16">
+            <div className="panel mt-16" ref={editingRef}>
               <div className="section-head">
                 <h3>
                   編輯 {editing.name}
                   <span className="hint mono"> {editing.studentId}</span>
                 </h3>
                 <div className="row-gap">
-                  <button className="btn" onClick={() => setEditing(null)}>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setEditing(null);
+                      setEditError(null);
+                    }}
+                    disabled={busy}
+                  >
                     取消
                   </button>
                   <button className="btn primary" onClick={handleSaveEdit} disabled={busy}>
@@ -713,6 +785,11 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                   </div>
                 )}
               </div>
+              {editError && (
+                <p className="form-error" ref={editErrorRef}>
+                  {editError}
+                </p>
+              )}
             </div>
           )}
 
@@ -803,6 +880,11 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
               )}
             </div>
 
+            <div ref={listMessageRef}>
+              {listMessage && <p className="form-ok">{listMessage}</p>}
+              {listError && <p className="form-error">{listError}</p>}
+            </div>
+
             {students === null ? (
               <p className="hint">載入中…</p>
             ) : filtered.length === 0 ? (
@@ -866,18 +948,32 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                           )}
                         </td>
                         <td className="ta-right">
-                          <button className="btn tiny" onClick={() => setEditing({ ...s })}>
+                          <button
+                            className="btn tiny"
+                            disabled={busy}
+                            onClick={() => {
+                              setEditError(null);
+                              setEditing({ ...s });
+                            }}
+                          >
                             編輯
                           </button>
                           <button
                             className="btn tiny ghost danger"
+                            disabled={busy}
                             onClick={async () => {
                               if (!window.confirm(`刪除「${s.name}」的名單與學習進度？`)) return;
+                              setBusy(true);
+                              setListMessage(null);
+                              setListError(null);
                               try {
                                 await deleteStudent(s.region, s.studentId);
-                                reload();
+                                setListMessage(`已刪除「${s.name}」。`);
                               } catch (e) {
-                                setError('刪除失敗：' + (e as Error).message);
+                                setListError('刪除失敗：' + (e as Error).message);
+                              } finally {
+                                reload();
+                                setBusy(false);
                               }
                             }}
                           >

@@ -12,7 +12,9 @@ export function downloadText(filename: string, text: string, mime = 'application
 
 export function downloadCsv(filename: string, rows: (string | number)[][]): void {
   const esc = (v: string | number) => {
-    const s = String(v ?? '');
+    let s = String(v ?? '');
+    // 防公式注入：字串以 =、+、-、@、tab、CR 開頭時前綴單引號中和（數字不處理）
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /["\n,]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const csv = rows.map((r) => r.map(esc).join(',')).join('\r\n');

@@ -15,6 +15,12 @@ function readStore(): Store {
   }
 }
 
+/** 有效通過段數：只算落在段落範圍內且不重複的索引（舊資料/段落刪減後不誤判完課） */
+export function validPassedCount(passed: number[] | undefined, totalSegments: number): number {
+  if (!passed || totalSegments <= 0) return 0;
+  return new Set(passed.filter((i) => Number.isInteger(i) && i >= 0 && i < totalSegments)).size;
+}
+
 export function emptyProgress(courseId: string): CourseProgress {
   return {
     courseId,

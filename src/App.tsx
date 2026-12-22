@@ -1,4 +1,5 @@
-﻿import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import AdminApp from './components/admin/AdminApp';
 import CourseList from './components/CourseList';
 import LessonView from './components/LessonView';
@@ -10,6 +11,8 @@ import { emptyProgress, loadAllLocal, saveLocal } from './lib/progress';
 import { loadAllProgress, saveProgressFor } from './lib/progressRepo';
 import { loadSettings, DEFAULT_SETTINGS } from './lib/settings';
 import { listSeries } from './lib/series';
+import { auth } from './lib/firebase';
+import { loadPublicStudent } from './lib/roster';
 import type { AppSettings, Course, CourseProgress, Series, Student } from './types';
 
 type Route = { view: 'list' } | { view: 'course'; id: string } | { view: 'admin' };
@@ -39,9 +42,14 @@ export default function App() {
   const [guest, setGuest] = useState(false);
   const [courses, setCourses] = useState<Course[] | null>(null);
   const [progress, setProgress] = useState<Record<string, CourseProgress>>({});
+  const [progressReady, setProgressReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [seriesList, setSeriesList] = useState<Series[]>([]);
+  // 管理員已登入同瀏覽器時，課程編輯器的「預覽學員畫面」可看未上架課程
+  const [isAdminSignedIn, setIsAdminSignedIn] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+  const initialBinding = useRef(student);
 
   useEffect(() => {
     const onHash = () => setRoute(parseRoute());
@@ -69,6 +77,42 @@ export default function App() {
   }, [reloadCourses]);
 
   useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setIsAdminSignedIn(!!user);
+      setAuthChecked(true);
+    });
+    return unsub;
+  }, []);
+
+  // 綁定學員載入時以公開投影刷新最新資料（名單異動、系列異動即時生效）；
+  // 查不到表示已被刪除，解除綁定回輸入代碼畫面。讀取失敗（網路）保留舊綁定。
+  useEffect(() => {
+    const bound = initialBinding.current;
+    if (!bound) return;
+    let cancelled = false;
+    loadPublicStudent(bound.region, bound.studentId)
+      .then((fresh) => {
+        if (cancelled) return;
+        if (!fresh) {
+          localStorage.removeItem(BINDING_KEY);
+          setStudent(null);
+          setProgress({});
+          return;
+        }
+        setStudent(fresh);
+        try {
+          localStorage.setItem(BINDING_KEY, JSON.stringify(fresh));
+        } catch {
+          /* 無痕模式 */
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     loadSettings()
       .then(setSettings)
       .catch(() => undefined);
@@ -80,11 +124,19 @@ export default function App() {
   useEffect(() => {
     if (!student) {
       setProgress(loadAllLocal());
+      setProgressReady(true);
       return;
     }
+    setProgressReady(false);
     withTimeout(loadAllProgress(student.region, student.studentId), 12000)
-      .then(setProgress)
-      .catch(() => setProgress(loadAllLocal()));
+      .then((p) => {
+        setProgress(p);
+        setProgressReady(true);
+      })
+      .catch(() => {
+        setProgress(loadAllLocal());
+        setProgressReady(true);
+      });
   }, [student]);
 
   const published = useMemo(() => {
@@ -94,11 +146,16 @@ export default function App() {
     return list.filter((c) => !c.seriesId || student.seriesIds.includes(c.seriesId));
   }, [courses, student]);
 
-  const activeCourse = useMemo(
-    () =>
-      route.view === 'course' ? (courses ?? []).find((c) => c.courseId === route.id) ?? null : null,
-    [route, courses]
-  );
+  const activeCourse = useMemo(() => {
+    if (route.view !== 'course') return null;
+    const course = (courses ?? []).find((c) => c.courseId === route.id) ?? null;
+    if (!course) return null;
+    // 直接連結也要檢查上架與系列；管理員預覽（同瀏覽器已登入管理帳號）不受限
+    if (isAdminSignedIn) return course;
+    if (!course.isPublished) return null;
+    if (student && course.seriesId && !student.seriesIds.includes(course.seriesId)) return null;
+    return course;
+  }, [route, courses, isAdminSignedIn, student]);
 
   const handleSaveProgress = useCallback(
     (p: CourseProgress) => {
@@ -183,7 +240,9 @@ export default function App() {
             onSkip={() => setGuest(true)}
             allowGuest={settings.allowGuestView}
           />
-        ) : courses === null ? (
+        ) : courses === null ||
+          (route.view === 'course' && student && !progressReady) ||
+          (route.view === 'course' && !authChecked && !activeCourse) ? (
           <p className="hint">正在載入課程…</p>
         ) : route.view === 'course' ? (
           activeCourse ? (

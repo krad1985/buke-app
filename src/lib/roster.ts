@@ -1,14 +1,16 @@
 import {
   arrayUnion,
   collection,
-  deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   query,
+  runTransaction,
   setDoc,
   where,
   writeBatch,
+  type Transaction,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import type { Student } from '../types';
@@ -125,13 +127,17 @@ function parseIndexEntries(data: Record<string, unknown> | undefined, fallbackId
   return region && studentId ? [{ region, name: (data.name as string) ?? '', studentId }] : [];
 }
 
-async function writeIndexEntries(key: string, entries: IndexEntry[]): Promise<void> {
+function writeIndexEntriesInTransaction(
+  tx: Transaction,
+  key: string,
+  entries: IndexEntry[]
+): void {
   if (entries.length === 0) {
-    await deleteDoc(indexDoc(key)).catch(() => undefined);
+    tx.delete(indexDoc(key));
     return;
   }
   const first = entries[0];
-  await setDoc(indexDoc(key), {
+  tx.set(indexDoc(key), {
     region: first.region,
     name: first.name,
     studentId: first.studentId,
@@ -139,24 +145,28 @@ async function writeIndexEntries(key: string, entries: IndexEntry[]): Promise<vo
   });
 }
 
-/** 把學員加入某支電話的索引（同電話其他人不受影響） */
+/** 把學員加入某支電話的索引（同電話其他人不受影響；transaction 避免同時寫入互相覆蓋） */
 async function upsertPhoneIndex(key: string, entry: IndexEntry): Promise<void> {
-  const snap = await getDoc(indexDoc(key)).catch(() => null);
-  const entries = parseIndexEntries(snap?.data(), key).filter(
-    (e) => !(e.region === entry.region && e.studentId === entry.studentId)
-  );
-  entries.push(entry);
-  await writeIndexEntries(key, entries);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(indexDoc(key));
+    const entries = parseIndexEntries(snap.data(), key).filter(
+      (e) => !(e.region === entry.region && e.studentId === entry.studentId)
+    );
+    entries.push(entry);
+    writeIndexEntriesInTransaction(tx, key, entries);
+  });
 }
 
-/** 把學員從某支電話的索引移除（同電話其他人保留） */
+/** 把學員從某支電話的索引移除（同電話其他人保留；transaction 避免同時寫入互相覆蓋） */
 async function removeFromPhoneIndex(key: string, region: string, studentId: string): Promise<void> {
-  const snap = await getDoc(indexDoc(key)).catch(() => null);
-  if (!snap?.exists()) return;
-  const entries = parseIndexEntries(snap.data(), key).filter(
-    (e) => !(e.region === region && e.studentId === studentId)
-  );
-  await writeIndexEntries(key, entries);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(indexDoc(key));
+    if (!snap.exists()) return;
+    const entries = parseIndexEntries(snap.data(), key).filter(
+      (e) => !(e.region === region && e.studentId === studentId)
+    );
+    writeIndexEntriesInTransaction(tx, key, entries);
+  });
 }
 
 /**
@@ -245,6 +255,13 @@ export async function listClassroomNames(region: string): Promise<string[]> {
   ].sort((a, b) => a.localeCompare(b));
 }
 
+/** 學員端用：依區域＋代碼讀單一學員的公開投影；查不到回傳 null（已刪除） */
+export async function loadPublicStudent(region: string, studentId: string): Promise<Student | null> {
+  const snap = await getDoc(publicDoc(region, studentId));
+  if (!snap.exists()) return null;
+  return normalizeStudent({ ...(snap.data() as Student), studentId: snap.id, region });
+}
+
 /** 學員端用：讀公開投影（不含電話） */
 export async function listPublicStudentsInRegion(region: string): Promise<Student[]> {
   const snap = await getDocs(collection(db, 'rosterPublic', region, 'students'));
@@ -255,61 +272,116 @@ export async function listPublicStudentsInRegion(region: string): Promise<Studen
 
 export async function saveStudent(student: Student, previousPhone?: string): Promise<void> {
   const assigned = assignedClassroomOf(student);
-  await setDoc(studentDoc(student.region, student.studentId), {
+  const base = { region: student.region, name: student.name, studentId: student.studentId };
+
+  // 學員文件、公開投影、代碼索引一次寫入，避免只成功一部分
+  const batch = writeBatch(db);
+  batch.set(studentDoc(student.region, student.studentId), {
     ...student,
     classroomKey: classroomKeyOf(student.region, student.classroom),
     assignedClassroom: assigned,
     assignedClassroomKey: assigned ? classroomKeyOf(student.region, assigned) : '',
     updatedAt: Date.now(),
   });
-  await setDoc(
+  batch.set(
     publicDoc(student.region, student.studentId),
     { ...publicPayload({ ...student, assignedClassroom: assigned }), seriesIds: student.seriesIds ?? [] },
     { merge: true }
   );
-  await writeIndexes(student);
+  batch.set(indexDoc(student.studentId), { ...base, entries: [base] });
+  await batch.commit();
 
-  const oldKeys = phoneCandidates(previousPhone ?? '');
-  const newKeys = phoneCandidates(student.phone ?? '');
-  for (const key of oldKeys) {
-    if (key && !newKeys.includes(key)) {
-      await removeFromPhoneIndex(key, student.region, student.studentId);
+  // 手機索引是多人共用文件，逐支用 transaction 更新；失敗時明說已完成到哪一步
+  try {
+    for (const key of phoneCandidates(student.phone ?? '')) {
+      if (key && isValidPhone(key)) await upsertPhoneIndex(key, base);
     }
-  }
-}
-
-async function writeIndexes(student: Student): Promise<void> {
-  const base = { region: student.region, name: student.name, studentId: student.studentId };
-  await setDoc(indexDoc(student.studentId), { ...base, entries: [base] });
-  for (const key of phoneCandidates(student.phone ?? '')) {
-    if (key && isValidPhone(key)) await upsertPhoneIndex(key, base);
+    const newKeys = phoneCandidates(student.phone ?? '');
+    for (const key of phoneCandidates(previousPhone ?? '')) {
+      if (key && !newKeys.includes(key)) {
+        await removeFromPhoneIndex(key, student.region, student.studentId);
+      }
+    }
+  } catch (e) {
+    throw new Error(
+      '學員資料已儲存，但更新手機登入索引失敗：' + (e instanceof Error ? e.message : String(e))
+    );
   }
 }
 
 export async function deleteStudent(region: string, studentId: string): Promise<void> {
-  const snap = await getDoc(studentDoc(region, studentId)).catch(() => null);
-  const phones = phoneCandidates((snap?.data() as Student | undefined)?.phone ?? '');
-
-  const progressSnap = await getDocs(
-    collection(db, 'regions', region, 'students', studentId, 'progress')
-  );
-  if (!progressSnap.empty) {
-    const batch = writeBatch(db);
-    progressSnap.docs.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
+  let phones: string[] = [];
+  try {
+    const snap = await getDoc(studentDoc(region, studentId));
+    phones = phoneCandidates((snap.data() as Student | undefined)?.phone ?? '');
+  } catch (e) {
+    throw new Error(
+      '刪除前讀取學員資料失敗，尚未刪除：' + (e instanceof Error ? e.message : String(e))
+    );
   }
-  await deleteDoc(studentDoc(region, studentId));
-  await deleteDoc(publicDoc(region, studentId)).catch(() => undefined);
-  await deleteDoc(indexDoc(studentId)).catch(() => undefined);
-  for (const key of phones) await removeFromPhoneIndex(key, region, studentId);
+
+  let progressDocs;
+  try {
+    progressDocs = (
+      await getDocs(collection(db, 'regions', region, 'students', studentId, 'progress'))
+    ).docs;
+  } catch (e) {
+    throw new Error(
+      '讀取學習進度失敗，尚未刪除：' + (e instanceof Error ? e.message : String(e))
+    );
+  }
+
+  // 學習進度、學員文件、公開投影、代碼索引一次刪除，避免刪一半
+  try {
+    const batch = writeBatch(db);
+    progressDocs.forEach((d) => batch.delete(d.ref));
+    batch.delete(studentDoc(region, studentId));
+    batch.delete(publicDoc(region, studentId));
+    batch.delete(indexDoc(studentId));
+    await batch.commit();
+  } catch (e) {
+    throw new Error(
+      '刪除學員資料失敗：' + (e instanceof Error ? e.message : String(e))
+    );
+  }
+
+  try {
+    for (const key of phones) await removeFromPhoneIndex(key, region, studentId);
+  } catch (e) {
+    throw new Error(
+      '學員資料已刪除，但清理手機登入索引失敗：' +
+        (e instanceof Error ? e.message : String(e))
+    );
+  }
 }
 
-/** 批次刪除（同時清掉進度與登入索引） */
-export async function deleteStudents(region: string, studentIds: string[]): Promise<void> {
+export interface DeleteStudentsResult {
+  deleted: number;
+  failed: { studentId: string; message: string }[];
+}
+
+/** 批次刪除（同時清掉進度與登入索引）；部分失敗也繼續處理其餘學員並回報結果 */
+export async function deleteStudents(
+  region: string,
+  studentIds: string[]
+): Promise<DeleteStudentsResult> {
+  const result: DeleteStudentsResult = { deleted: 0, failed: [] };
   const chunk = 4;
   for (let i = 0; i < studentIds.length; i += chunk) {
-    await Promise.all(studentIds.slice(i, i + chunk).map((id) => deleteStudent(region, id)));
+    const ids = studentIds.slice(i, i + chunk);
+    const settled = await Promise.allSettled(ids.map((id) => deleteStudent(region, id)));
+    settled.forEach((item, index) => {
+      if (item.status === 'fulfilled') {
+        result.deleted += 1;
+      } else {
+        result.failed.push({
+          studentId: ids[index],
+          message: item.reason instanceof Error ? item.reason.message : String(item.reason),
+        });
+      }
+    });
   }
+  return result;
 }
 
 /* ---------------- 名單解析 ---------------- */
@@ -525,18 +597,69 @@ export async function importRoster(
   }
 
   const entries = [...byId.entries()];
-  // 匯入前先記下既有電話，之後才能把改號的學員從舊號碼索引移除
-  const existingBefore = await listStudentsInRegion(region, options.classroom).catch(
-    () => [] as Student[]
+  // 匯入前先記下既有電話，之後才能把改號的學員從舊號碼索引移除。
+  // 讀不到既有資料就先停下，避免把既有學員當新人重配匯入順序或漏清舊電話。
+  let existingBefore: Student[];
+  try {
+    existingBefore = await listStudentsInRegion(region, options.classroom);
+  } catch (e) {
+    throw new Error(
+      '匯入前讀取既有名單失敗，尚未匯入：' + (e instanceof Error ? e.message : String(e))
+    );
+  }
+  const oldPhoneKeysById = new Map<string, string[]>(
+    existingBefore.map((s) => [s.studentId, phoneCandidates(s.phone ?? '')])
   );
-  const oldPhoneById = new Map(existingBefore.map((s) => [s.studentId, s.phone ?? '']));
   const knownIds = new Set(existingBefore.map((s) => s.studentId));
+  let regionStudentCount = 0;
+
+  if (options.classroom) {
+    // 教室窗口讀不到其他教室的學員文件，但匯入檔可能含其他教室既有學員。
+    // 用公開投影判斷是否已存在（保留原 importOrder，不把名單帶進畫面），
+    // 再從電話索引找出這些學員的舊號碼，改號時才能清掉舊索引。
+    try {
+      const importedIds = new Set(entries.map(([studentId]) => studentId));
+      const publicSnaps = await Promise.all(
+        entries.map(([studentId]) => getDoc(publicDoc(region, studentId)))
+      );
+      publicSnaps.forEach((snap, index) => {
+        if (snap.exists()) knownIds.add(entries[index][0]);
+      });
+
+      regionStudentCount = (
+        await getCountFromServer(collection(db, 'rosterPublic', region, 'students'))
+      ).data().count;
+
+      const phoneSnap = await getDocs(collection(db, 'phones'));
+      for (const docSnap of phoneSnap.docs) {
+        const key = docSnap.id;
+        // 代碼索引也放在 phones；只把像電話、且不是本次匯入代碼的 key 當舊電話
+        if (!isValidPhone(key) || importedIds.has(key)) continue;
+        for (const entry of parseIndexEntries(docSnap.data(), key)) {
+          if (entry.region !== region || !importedIds.has(entry.studentId)) continue;
+          const keys = oldPhoneKeysById.get(entry.studentId) ?? [];
+          if (!keys.includes(key)) keys.push(key);
+          oldPhoneKeysById.set(entry.studentId, keys);
+        }
+      }
+    } catch (e) {
+      throw new Error(
+        '匯入前檢查既有學員失敗，尚未匯入：' +
+          (e instanceof Error ? e.message : String(e))
+      );
+    }
+  }
+
   let nextImportOrder =
-    existingBefore.reduce((m, s) => Math.max(m, s.importOrder ?? 0), 0) + 1;
+    Math.max(
+      existingBefore.reduce((m, s) => Math.max(m, s.importOrder ?? 0), 0),
+      regionStudentCount
+    ) + 1;
   let created = 0;
-  for (let i = 0; i < entries.length; i += 200) {
+  // 每位學員寫入學生文件、代碼索引、公開投影共 3 次，每批 150 人
+  for (let i = 0; i < entries.length; i += 150) {
     const batch = writeBatch(db);
-    for (const [studentId, row] of entries.slice(i, i + 200)) {
+    for (const [studentId, row] of entries.slice(i, i + 150)) {
       const index = { region, name: row.name, studentId };
       // 所屬教室：檔案有教室欄以檔案為主（空白則用上傳窗口預設）；
       // 檔案沒有教室欄時，教室窗口上傳預設為該教室，區域／總管理員上傳則不動既有設定。
@@ -611,25 +734,35 @@ export async function importRoster(
   for (const [studentId, row] of entries) {
     const newKeys = phoneCandidates(row.phone).filter((k) => k && isValidPhone(k));
     for (const key of newKeys) opFor(key).add.push({ region, name: row.name, studentId });
-    const oldPhone = oldPhoneById.get(studentId);
-    if (oldPhone !== undefined) {
-      for (const key of phoneCandidates(oldPhone)) {
-        if (key && !newKeys.includes(key)) opFor(key).removeIds.add(studentId);
-      }
+    for (const key of oldPhoneKeysById.get(studentId) ?? []) {
+      if (key && !newKeys.includes(key)) opFor(key).removeIds.add(studentId);
     }
   }
   const opEntries = [...phoneOps.entries()];
-  for (let i = 0; i < opEntries.length; i += 10) {
-    await Promise.all(
-      opEntries.slice(i, i + 10).map(async ([key, op]) => {
-        const snap = await getDoc(indexDoc(key)).catch(() => null);
-        const addIds = new Set(op.add.map((e) => e.studentId));
-        const kept = parseIndexEntries(snap?.data(), key).filter(
-          (e) =>
-            !(e.region === region && (op.removeIds.has(e.studentId) || addIds.has(e.studentId)))
-        );
-        await writeIndexEntries(key, [...kept, ...op.add]);
-      })
+  try {
+    for (let i = 0; i < opEntries.length; i += 10) {
+      await Promise.all(
+        opEntries.slice(i, i + 10).map(async ([key, op]) =>
+          // 電話索引多人共用，用 transaction 讀-改-寫，避免同時匯入互相覆蓋
+          runTransaction(db, async (tx) => {
+            const snap = await tx.get(indexDoc(key));
+            const addIds = new Set(op.add.map((e) => e.studentId));
+            const kept = parseIndexEntries(snap.data(), key).filter(
+              (e) =>
+                !(
+                  e.region === region &&
+                  (op.removeIds.has(e.studentId) || addIds.has(e.studentId))
+                )
+            );
+            writeIndexEntriesInTransaction(tx, key, [...kept, ...op.add]);
+          })
+        )
+      );
+    }
+  } catch (e) {
+    throw new Error(
+      '名單已匯入，但更新手機登入索引失敗：' +
+        (e instanceof Error ? e.message : String(e))
     );
   }
 

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { addGrant, createAdmin } from '../../lib/admins';
+import { useState } from 'react';
+import { addGrant, createAdmin, listAdmins, listPendingAdmins } from '../../lib/admins';
 import { generatePassword, parseBatchFile, type BatchRow } from '../../lib/batchClassroom';
 import { downloadCsv } from '../../lib/csv';
 import { REGIONS } from '../../lib/regions';
@@ -46,21 +46,20 @@ export default function BatchClassroomImport({ profile, series, admins, pending,
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
 
-  const byEmail = useMemo(() => {
-    const map = new Map<string, AdminProfile>();
-    for (const a of admins) map.set(a.email.toLowerCase(), a);
-    return map;
-  }, [admins]);
-  const pendingEmails = useMemo(
-    () => new Set(pending.map((p) => p.email.toLowerCase())),
-    [pending]
-  );
-
-  const classify = (parsed: BatchRow[]): PreviewRow[] => {
+  const classify = (
+    parsed: BatchRow[],
+    adminList: AdminProfile[] = admins,
+    pendingList: AdminProfile[] = pending
+  ): PreviewRow[] => {
+    const byEmail = new Map(adminList.map((a) => [a.email.toLowerCase(), a]));
+    const pendingEmails = new Set(pendingList.map((p) => p.email.toLowerCase()));
     // 模擬逐列處理：同一電子郵件在檔案中出現多次時，後列視為幫前列帳號追加教室
-    const planned = new Map<string, { classrooms: string[]; existing?: AdminProfile }>();
+    const planned = new Map<
+      string,
+      { classrooms: string[]; existing?: AdminProfile; grantCount: number }
+    >();
     return parsed.map((row) => {
-      const base = { ...row, include: true };
+      const base = { line: row.line, name: row.name, email: row.email, classroom: row.classroom, include: true };
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) {
         return { ...base, kind: 'error' as const, note: '電子郵件格式不對', include: false };
       }
@@ -96,7 +95,25 @@ export default function BatchClassroomImport({ profile, series, admins, pending,
       if (existing?.superAdmin && !plan) {
         return { ...base, kind: 'error' as const, note: '此帳號是總管理員，不需教室窗口權限', include: false };
       }
-      planned.set(row.email, { classrooms: [...classrooms, row.classroom], existing });
+      const grantCountBefore = plan?.grantCount ?? existing?.grants.length ?? 0;
+      // 區域窗口追加權限的規則只允許原有 1–3 個權限；總管理員不受此限
+      if (!isSuper && (existing || plan) && (grantCountBefore < 1 || grantCountBefore > 3)) {
+        return {
+          ...base,
+          kind: 'error' as const,
+          note:
+            grantCountBefore > 3
+              ? `既有權限已 ${grantCountBefore} 個，區域窗口無法再追加，請聯絡總管理員`
+              : '此帳號目前沒有權限，區域窗口無法追加，請聯絡總管理員',
+          existing,
+          include: false,
+        };
+      }
+      planned.set(row.email, {
+        classrooms: [...classrooms, row.classroom],
+        existing,
+        grantCount: grantCountBefore + 1,
+      });
       if (existing || plan) {
         const who = existing
           ? `${existing.name || existing.email}（現有權限：${
@@ -142,6 +159,43 @@ export default function BatchClassroomImport({ profile, series, admins, pending,
     }
     setBusy(true);
     setError(null);
+
+    // 執行前重新讀取帳號狀態並重新分類，避免用上傳當下的舊預覽處理
+    let currentRows: PreviewRow[];
+    try {
+      const [freshAdmins, freshPending] = await Promise.all([
+        listAdmins(),
+        listPendingAdmins(),
+      ]);
+      const freshRows = classify(rows, freshAdmins, freshPending).map((fresh, index) => ({
+        ...fresh,
+        // 狀態沒變的既有帳號列，保留使用者原本勾選與否
+        include:
+          fresh.kind === 'existing' && rows[index].kind === 'existing'
+            ? rows[index].include
+            : fresh.include,
+      }));
+      const changed = freshRows.some(
+        (fresh, index) =>
+          fresh.kind !== rows[index].kind ||
+          fresh.note !== rows[index].note ||
+          fresh.existing?.account !== rows[index].existing?.account ||
+          fresh.existing?.enabled !== rows[index].existing?.enabled ||
+          fresh.existing?.grants.length !== rows[index].existing?.grants.length
+      );
+      if (changed) {
+        setRows(freshRows);
+        setError('帳號狀態已變更，已依最新資料重新整理預覽，請確認後再按一次「確認建立」。');
+        setBusy(false);
+        return;
+      }
+      currentRows = freshRows;
+    } catch (e) {
+      setError('執行前重新讀取帳號失敗，尚未處理：' + (e as Error).message);
+      setBusy(false);
+      return;
+    }
+
     const out: ResultRow[] = [];
     const createdAccounts = new Map<string, string>(); // email -> account（本批新建）
     const grant = (classroom: string) => ({
@@ -151,9 +205,9 @@ export default function BatchClassroomImport({ profile, series, admins, pending,
       seriesIds: [] as string[],
       recordSeriesIds: scope ? [...scope] : undefined,
     });
-    const todo = rows.filter((r) => r.include && (r.kind === 'create' || r.kind === 'existing'));
+    const todo = currentRows.filter((r) => r.include && (r.kind === 'create' || r.kind === 'existing'));
     let done = 0;
-    for (const row of rows) {
+    for (const row of currentRows) {
       if (row.kind === 'error' || row.kind === 'already' || !row.include) {
         out.push({
           ...row,
@@ -179,8 +233,16 @@ export default function BatchClassroomImport({ profile, series, admins, pending,
         } else {
           const account = row.existing?.account ?? createdAccounts.get(row.email);
           if (!account) throw new Error('找不到帳號（前列建立可能失敗）');
-          await addGrant(account, grant(row.classroom));
-          out.push({ ...row, password: '', result: '已加上教室窗口權限（密碼不變）' });
+          const added = await addGrant(account, grant(row.classroom));
+          const disabledNote =
+            row.existing?.enabled === false ? '；帳號仍為停用狀態，需另外啟用' : '';
+          out.push({
+            ...row,
+            password: '',
+            result: added
+              ? `已加上教室窗口權限（密碼不變）${disabledNote}`
+              : `已具備此權限，未重複新增${disabledNote}`,
+          });
         }
       } catch (e) {
         const msg = (e as Error).message;
@@ -390,8 +452,17 @@ export default function BatchClassroomImport({ profile, series, admins, pending,
         <>
           <p className="hint">
             完成：已建立 {results.filter((r) => r.result === '已建立').length} 人、加上權限{' '}
-            {results.filter((r) => r.result.startsWith('已加上')).length} 人、跳過／失敗{' '}
-            {results.filter((r) => !r.result.startsWith('已')).length} 列。
+            {results.filter((r) => r.result.startsWith('已加上')).length} 人、已具備權限{' '}
+            {results.filter((r) => r.result.startsWith('已具備')).length} 人、跳過／失敗{' '}
+            {
+              results.filter(
+                (r) =>
+                  r.result !== '已建立' &&
+                  !r.result.startsWith('已加上') &&
+                  !r.result.startsWith('已具備')
+              ).length
+            }{' '}
+            列。
             初始密碼只在這份結果裡，請下載保存後轉交本人。
           </p>
           <div className="table-scroll">

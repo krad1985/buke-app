@@ -4,6 +4,7 @@ import { segmentSeconds } from '../../lib/format';
 import { listAllCourses } from '../../lib/coursesRepo';
 import { isVisibleToClassroom, listPublicStudentsInRegion, listStudentsInRegion } from '../../lib/roster';
 import { loadRegionRecords, type StudentRecord } from '../../lib/progressRepo';
+import { validPassedCount } from '../../lib/progress';
 import { getPrefRegion, setPrefRegion } from '../../lib/adminPrefs';
 import { logEvent } from '../../lib/audit';
 import { REGIONS } from '../../lib/regions';
@@ -61,7 +62,7 @@ function buildRows(courses: Course[], records: StudentRecord[]): Row[] {
       for (const course of courses) {
         const p = rec.progress[course.courseId];
         const total = course.segments.length;
-        const passed = p?.passed.length ?? 0;
+        const passed = validPassedCount(p?.passed, total);
         if (!p || passed === 0) {
           cells[course.courseId] = '';
         } else if (total > 0 && passed >= total) {
@@ -103,7 +104,7 @@ function buildGroups(courses: Course[], records: StudentRecord[]): GroupRow[] {
       ({ classSlot: g.classSlot ?? '', groupLarge: g.groupLarge, groupSmall: g.groupSmall, count: 0, perCourse: {}, done: 0, total: 0 } as GroupRow);
     row.count += 1;
     for (const course of courses) {
-      const passed = rec.progress[course.courseId]?.passed.length ?? 0;
+      const passed = validPassedCount(rec.progress[course.courseId]?.passed, course.segments.length);
       const complete = course.segments.length > 0 && passed >= course.segments.length;
       row.total += 1;
       if (complete) {
@@ -202,11 +203,12 @@ function SeriesSection({
       '系列', '課程', '狀態', '已通過段數', '總段數', '已學習時數(分)', '最後更新',
     ];
     const body: (string | number)[][] = [];
-    for (const rec of records) {
+    const visibleIds = new Set(visibleRows.map((r) => r.studentId));
+    for (const rec of records.filter((r) => visibleIds.has(r.student.studentId))) {
       for (const course of courses) {
         const p = rec.progress[course.courseId];
-        const passed = p?.passed.length ?? 0;
         const total = course.segments.length;
+        const passed = validPassedCount(p?.passed, total);
         const sec = p?.watchedSec ?? (p ? segmentSeconds(course.segments, p.passed) : 0);
         body.push([
           region,
@@ -249,7 +251,7 @@ function SeriesSection({
               <button className="btn" onClick={handleExport} disabled={visibleRows.length === 0}>
                 匯出總表
               </button>
-              <button className="btn" onClick={handleExportDetail} disabled={records.length === 0}>
+              <button className="btn" onClick={handleExportDetail} disabled={visibleRows.length === 0}>
                 匯出明細
               </button>
             </>
@@ -440,7 +442,15 @@ export default function RecordTab({ profile, series }: Props) {
         ? students.filter((s) => isVisibleToClassroom(s, fixedClassroom))
         : students;
       const loaded = await loadRegionRecords(region, scoped);
-      if (loadSeq.current === seq) setRecords(loaded);
+      if (loadSeq.current === seq) {
+        setRecords(loaded);
+        const failed = loaded.filter((r) => r.loadError).length;
+        if (failed > 0) {
+          setError(
+            `警告：有 ${failed} 位學員的進度讀取失敗，畫面暫以未開始計算，請重新整理或稍後再試。`
+          );
+        }
+      }
     } catch (e) {
       if (loadSeq.current !== seq) return;
       setError('讀取記錄失敗：' + (e instanceof Error ? e.message : String(e)));
@@ -501,6 +511,19 @@ export default function RecordTab({ profile, series }: Props) {
         records: secRecords,
         rows: buildRows(secCourses, secRecords),
         groups: buildGroups(secCourses, secRecords),
+      });
+    }
+    // 未分類課程（未指定系列，或系列已被刪除）也要能看學習記錄
+    const knownIds = new Set(series.map((s) => s.seriesId));
+    const uncategorized = courses.filter((c) => !c.seriesId || !knownIds.has(c.seriesId));
+    if (uncategorized.length > 0) {
+      const secRecords = records.filter((r) => conds.every((c) => matchCond(r.student, c)));
+      out.push({
+        series: { seriesId: '__uncategorized', name: '未分類', sortOrder: Number.MAX_SAFE_INTEGER },
+        courses: uncategorized,
+        records: secRecords,
+        rows: buildRows(uncategorized, secRecords),
+        groups: buildGroups(uncategorized, secRecords),
       });
     }
     return out;

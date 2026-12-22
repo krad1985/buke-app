@@ -57,6 +57,8 @@ export default function AdminTab({ profile, series }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** 單一列操作進行中的 key，避免拒絕／啟停／重設／移除等按鈕連點 */
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
 
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -92,24 +94,52 @@ export default function AdminTab({ profile, series }: Props) {
   const [pending, setPending] = useState<AdminProfile[] | null>(null);
   const [extraDocs, setExtraDocs] = useState<ExtraRequestDoc[]>([]);
 
-  const reload = useCallback(() => {
-    listAdmins()
-      .then((all) => {
-        setAdmins(all);
-      })
-      .catch((e: unknown) => {
-        setAdmins([]);
-        setError('讀取管理員失敗：' + (e as Error).message);
-      });
-    listPendingAdmins()
-      .then(setPending)
-      .catch(() => setPending([]));
+  const reload = useCallback(async () => {
+    const jobs: Promise<unknown>[] = [
+      listAdmins()
+        .then((all) => {
+          setAdmins(all);
+        })
+        .catch((e: unknown) => {
+          setAdmins([]);
+          setError('讀取管理員失敗：' + (e as Error).message);
+        }),
+      listPendingAdmins()
+        .then(setPending)
+        .catch(() => setPending([])),
+    ];
     if (isSuper) {
-      listExtraRequests()
-        .then(setExtraDocs)
-        .catch(() => setExtraDocs([]));
+      jobs.push(
+        listExtraRequests()
+          .then(setExtraDocs)
+          .catch(() => setExtraDocs([]))
+      );
     }
+    await Promise.all(jobs);
   }, [isSuper]);
+
+  /** 執行單一列操作：進行中停用該按鈕，資料重新載入後才恢復 */
+  const runAction = async (
+    key: string,
+    action: () => Promise<void>,
+    successMessage?: string
+  ): Promise<boolean> => {
+    if (actionBusy) return false;
+    setActionBusy(key);
+    setError(null);
+    setOk(null);
+    try {
+      await action();
+      if (successMessage) setOk(successMessage);
+      await reload();
+      return true;
+    } catch (err) {
+      setError((err as Error).message);
+      return false;
+    } finally {
+      setActionBusy(null);
+    }
+  };
 
   useEffect(() => {
     reload();
@@ -164,29 +194,31 @@ export default function AdminTab({ profile, series }: Props) {
     }
   };
 
-  const handleAddGrant = async (target: AdminProfile, draft: GrantDraft) => {
-    setError(null);
-    setOk(null);
-    try {
-      await addGrant(target.account, draft);
-      setOk(`已新增權限給「${target.email}」。`);
-      reload();
-    } catch (err) {
-      setError((err as Error).message);
+  const handleAddGrant = async (target: AdminProfile, draft: GrantDraft): Promise<boolean> => {
+    let added = false;
+    const done = await runAction(`grant-add-${target.account}`, async () => {
+      added = await addGrant(target.account, draft);
+    });
+    if (done) {
+      setOk(
+        added
+          ? `已新增權限給「${target.email}」。`
+          : `「${target.email}」已具備此權限，未重複新增。`
+      );
     }
+    return done;
   };
 
-  const handleUpdateGrant = async (target: AdminProfile, grantId: string, draft: GrantDraft) => {
-    setError(null);
-    setOk(null);
-    try {
-      await updateGrant(target.account, grantId, draft);
-      setOk(`已更新「${target.email}」的權限。`);
-      reload();
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  };
+  const handleUpdateGrant = async (
+    target: AdminProfile,
+    grantId: string,
+    draft: GrantDraft
+  ): Promise<boolean> =>
+    runAction(
+      `grant-update-${target.account}-${grantId}`,
+      () => updateGrant(target.account, grantId, draft),
+      `已更新「${target.email}」的權限。`
+    );
 
   const confirmApprove = async () => {
     if (!approving || busy) return;
@@ -194,14 +226,19 @@ export default function AdminTab({ profile, series }: Props) {
     setError(null);
     setOk(null);
     try {
+      let added = true;
       if (approving.kind === 'pending') {
         await approveAdmin(approving.account, approving.scope);
       } else if (approving.itemId) {
-        await approveExtraRequest(approving.account, approving.itemId, approving.scope);
+        added = await approveExtraRequest(approving.account, approving.itemId, approving.scope);
       }
-      setOk(`已核准 ${approving.email}。`);
+      setOk(
+        added
+          ? `已核准 ${approving.email}。`
+          : `${approving.email} 已具備此權限，未重複新增，申請已清除。`
+      );
       setApproving(null);
-      reload();
+      await reload();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -288,15 +325,21 @@ export default function AdminTab({ profile, series }: Props) {
                       <td className="ta-right">
                         <button
                           className="btn tiny primary"
-                          disabled={busy}
+                          disabled={busy || actionBusy !== null}
                           onClick={() => {
                             if (it.role === 'series') {
-                              approveExtraRequest(d.uid, it.id)
-                                .then(() => {
-                                  setOk(`已加入權限：${d.email}`);
-                                  reload();
-                                })
-                                .catch((e: unknown) => setError((e as Error).message));
+                              let added = false;
+                              void runAction(`extra-approve-${d.uid}-${it.id}`, async () => {
+                                added = await approveExtraRequest(d.uid, it.id);
+                              }).then((done) => {
+                                if (done) {
+                                  setOk(
+                                    added
+                                      ? `已加入權限：${d.email}`
+                                      : `${d.email} 已具備此權限，未重複新增，申請已清除。`
+                                  );
+                                }
+                              });
                             } else {
                               setApproving({
                                 kind: 'extra',
@@ -313,10 +356,11 @@ export default function AdminTab({ profile, series }: Props) {
                         </button>
                         <button
                           className="btn tiny ghost danger"
+                          disabled={actionBusy !== null}
                           onClick={() => {
-                            rejectExtraRequest(d.uid, it.id)
-                              .then(reload)
-                              .catch((e: unknown) => setError((e as Error).message));
+                            void runAction(`extra-reject-${d.uid}-${it.id}`, () =>
+                              rejectExtraRequest(d.uid, it.id)
+                            );
                           }}
                         >
                           拒絕
@@ -355,7 +399,7 @@ export default function AdminTab({ profile, series }: Props) {
                     <td className="ta-right">
                       <button
                         className="btn tiny primary"
-                        disabled={busy}
+                        disabled={busy || actionBusy !== null}
                         onClick={() => {
                           if (isSuper && p.request && p.request.role !== 'series') {
                             setApproving({
@@ -367,15 +411,15 @@ export default function AdminTab({ profile, series }: Props) {
                             });
                           } else {
                             // 區域窗口核准教室窗口：記錄範圍繼承自己可看的系列
-                            approveAdmin(
-                              p.account,
-                              recordLimit ? [...recordLimit] : undefined
-                            )
-                              .then(() => {
-                                setOk(`已核准 ${p.email}。`);
-                                reload();
-                              })
-                              .catch((e: unknown) => setError((e as Error).message));
+                            void runAction(
+                              `pending-approve-${p.account}`,
+                              () =>
+                                approveAdmin(
+                                  p.account,
+                                  recordLimit ? [...recordLimit] : undefined
+                                ),
+                              `已核准 ${p.email}。`
+                            );
                           }
                         }}
                       >
@@ -383,14 +427,14 @@ export default function AdminTab({ profile, series }: Props) {
                       </button>
                       <button
                         className="btn tiny ghost danger"
+                        disabled={actionBusy !== null}
                         onClick={() => {
                           if (!window.confirm(`拒絕並刪除 ${p.email} 的申請？`)) return;
-                          rejectAdmin(p.account)
-                            .then(() => {
-                              setOk(`已拒絕 ${p.email}。`);
-                              reload();
-                            })
-                            .catch((e: unknown) => setError((e as Error).message));
+                          void runAction(
+                            `pending-reject-${p.account}`,
+                            () => rejectAdmin(p.account),
+                            `已拒絕 ${p.email}。`
+                          );
                         }}
                       >
                         拒絕
@@ -448,35 +492,42 @@ export default function AdminTab({ profile, series }: Props) {
                           {(isSuper || isOwnClassroomOnly(a)) && (
                             <button
                               className="btn tiny"
+                              disabled={actionBusy !== null}
                               onClick={() =>
-                                setAdminEnabled(a.account, a.enabled === false)
-                                  .then(reload)
-                                  .catch((e: unknown) => setError((e as Error).message))
+                                void runAction(`enabled-${a.account}`, () =>
+                                  setAdminEnabled(a.account, a.enabled === false)
+                                )
                               }
                             >
                               {a.enabled === false ? '啟用' : '停用'}
                             </button>
                           )}
+                          {(isSuper || (!a.superAdmin && isOwnClassroomOnly(a))) && (
                           <button
                             className="btn tiny"
+                            disabled={actionBusy !== null}
                             onClick={() => {
                               if (!window.confirm(`寄送密碼重設信到「${a.email}」？`)) return;
-                              sendResetEmail(a.email)
-                                .then(() => setOk(`已寄出重設信到 ${a.email}。提醒對方：密碼重設信可能被歸到垃圾郵件，沒收到時請到垃圾郵件匣查看。`))
-                                .catch((e: unknown) => setError((e as Error).message));
+                              void runAction(
+                                `reset-${a.account}`,
+                                () => sendResetEmail(a.email),
+                                `已寄出重設信到 ${a.email}。提醒對方：密碼重設信可能被歸到垃圾郵件，沒收到時請到垃圾郵件匣查看。`
+                              );
                             }}
                           >
                             重設密碼
                           </button>
+                          )}
                           {(isSuper || isOwnClassroomOnly(a)) && (
                             <button
                               className="btn tiny ghost danger"
+                              disabled={actionBusy !== null}
                               onClick={() => {
                                 if (!window.confirm(`移除「${a.email}」的管理權限？（登入帳號仍存在，但無法進入後台）`))
                                   return;
-                                removeAdmin(a.account)
-                                  .then(reload)
-                                  .catch((e: unknown) => setError((e as Error).message));
+                                void runAction(`remove-${a.account}`, () =>
+                                  removeAdmin(a.account)
+                                );
                               }}
                             >
                               移除
@@ -496,24 +547,26 @@ export default function AdminTab({ profile, series }: Props) {
         {editingGrants && (
           <div ref={grantEditorRef}>
           <GrantEditor
+            key={editingGrants}
             target={visible.find((a) => a.account === editingGrants) ?? null}
             series={series}
             isSuper={isSuper}
             recordLimit={recordLimit}
-            onAdd={(draft) => {
+            busy={actionBusy !== null}
+            onAdd={async (draft) => {
               const target = visible.find((a) => a.account === editingGrants);
-              if (target) void handleAddGrant(target, draft);
+              return target ? handleAddGrant(target, draft) : false;
             }}
-            onUpdate={(grantId, draft) => {
+            onUpdate={async (grantId, draft) => {
               const target = visible.find((a) => a.account === editingGrants);
-              if (target) void handleUpdateGrant(target, grantId, draft);
+              return target ? handleUpdateGrant(target, grantId, draft) : false;
             }}
-            onRemove={(grantId) => {
+            onRemove={async (grantId) => {
               const target = visible.find((a) => a.account === editingGrants);
-              if (!target) return;
-              removeGrant(target.account, grantId)
-                .then(reload)
-                .catch((e: unknown) => setError((e as Error).message));
+              if (!target) return false;
+              return runAction(`grant-remove-${target.account}-${grantId}`, () =>
+                removeGrant(target.account, grantId)
+              );
             }}
             onClose={() => setEditingGrants(null)}
           />
@@ -794,6 +847,7 @@ function GrantEditor({
   series,
   isSuper,
   recordLimit,
+  busy,
   onAdd,
   onUpdate,
   onRemove,
@@ -803,9 +857,10 @@ function GrantEditor({
   series: Series[];
   isSuper: boolean;
   recordLimit?: string[];
-  onAdd: (draft: GrantDraft) => void;
-  onUpdate: (grantId: string, draft: GrantDraft) => void;
-  onRemove: (grantId: string) => void;
+  busy: boolean;
+  onAdd: (draft: GrantDraft) => Promise<boolean>;
+  onUpdate: (grantId: string, draft: GrantDraft) => Promise<boolean>;
+  onRemove: (grantId: string) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [addDraft, setAddDraft] = useState<GrantDraft>({
@@ -850,11 +905,15 @@ function GrantEditor({
           <li key={g.id}>
             <span>{grantText(g, series)}</span>
             <span className="row-gap">
-              <button className="btn tiny" onClick={() => startEdit(g)}>
+              <button className="btn tiny" disabled={busy} onClick={() => startEdit(g)}>
                 編輯
               </button>
               {isSuper && (
-                <button className="btn tiny ghost danger" onClick={() => onRemove(g.id)}>
+                <button
+                  className="btn tiny ghost danger"
+                  disabled={busy}
+                  onClick={() => void onRemove(g.id)}
+                >
                   移除
                 </button>
               )}
@@ -885,16 +944,19 @@ function GrantEditor({
           <div className="field span2 row-gap">
             <button
               className="btn primary"
-              onClick={() => {
-                onUpdate(editingId, editDraft);
-                setEditingId(null);
-                setEditDraft(null);
+              disabled={busy}
+              onClick={async () => {
+                if (await onUpdate(editingId, editDraft)) {
+                  setEditingId(null);
+                  setEditDraft(null);
+                }
               }}
             >
-              儲存權限
+              {busy ? '儲存中…' : '儲存權限'}
             </button>
             <button
               className="btn"
+              disabled={busy}
               onClick={() => {
                 setEditingId(null);
                 setEditDraft(null);
@@ -916,8 +978,8 @@ function GrantEditor({
             allowedRoles={['region', 'classroom', 'series']}
           />
           <div className="field span2">
-            <button className="btn" onClick={() => onAdd(addDraft)}>
-              新增這個權限
+            <button className="btn" disabled={busy} onClick={() => void onAdd(addDraft)}>
+              {busy ? '處理中…' : '新增這個權限'}
             </button>
           </div>
         </div>

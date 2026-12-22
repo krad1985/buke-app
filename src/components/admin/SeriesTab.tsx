@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { saveSeries, deleteSeries, newSeriesId } from '../../lib/series';
+import { listAllCourses } from '../../lib/coursesRepo';
 import { logEvent } from '../../lib/audit';
 import type { Series } from '../../types';
 
@@ -32,6 +33,47 @@ export default function SeriesTab({ series, onChanged }: Props) {
     }
   };
 
+  const rename = async (s: Series, input: HTMLInputElement) => {
+    const v = input.value.trim();
+    if (!v || v === s.name) {
+      input.value = s.name;
+      return;
+    }
+    setError(null);
+    try {
+      await saveSeries({ ...s, name: v });
+      logEvent({ action: 'series.save', target: v });
+      onChanged();
+    } catch (err) {
+      input.value = s.name;
+      setError('系列改名失敗：' + (err as Error).message);
+    }
+  };
+
+  const remove = async (s: Series) => {
+    setError(null);
+    try {
+      const used = (await listAllCourses()).filter((c) => c.seriesId === s.seriesId);
+      if (used.length > 0) {
+        setError(
+          `系列「${s.name}」還有 ${used.length} 門課程使用，請先把課程改到其他系列或刪除課程，再刪除系列。`
+        );
+        return;
+      }
+    } catch (err) {
+      setError('檢查課程使用情形失敗，未刪除系列：' + (err as Error).message);
+      return;
+    }
+    if (!window.confirm(`刪除系列「${s.name}」？`)) return;
+    try {
+      await deleteSeries(s.seriesId);
+      logEvent({ action: 'series.delete', target: s.name });
+      onChanged();
+    } catch (err) {
+      setError('刪除系列失敗：' + (err as Error).message);
+    }
+  };
+
   return (
     <div className="admin-home">
       <div className="admin-toolbar">
@@ -40,6 +82,7 @@ export default function SeriesTab({ series, onChanged }: Props) {
 
       <div className="panel">
         <h3>現有系列</h3>
+        {error && <p className="form-error">{error}</p>}
         {series.length === 0 ? (
           <p className="hint">還沒有系列。課程若未指定系列，所有學員都看得到。</p>
         ) : (
@@ -59,24 +102,14 @@ export default function SeriesTab({ series, onChanged }: Props) {
                       <input
                         className="input"
                         defaultValue={s.name}
-                        onBlur={(e) => {
-                          const v = e.target.value.trim();
-                          if (v && v !== s.name) void saveSeries({ ...s, name: v }).then(onChanged);
-                        }}
+                        onBlur={(e) => void rename(s, e.target)}
                       />
                     </td>
                     <td className="mono">{s.sortOrder}</td>
                     <td className="ta-right">
                       <button
                         className="btn tiny ghost danger"
-                        onClick={() => {
-                          if (!window.confirm(`刪除系列「${s.name}」？（已屬於此系列的課程不會被刪除，但會失去系列歸屬）`))
-                            return;
-                          void deleteSeries(s.seriesId).then(() => {
-                            logEvent({ action: 'series.delete', target: s.name });
-                            onChanged();
-                          });
-                        }}
+                        onClick={() => void remove(s)}
                       >
                         刪除
                       </button>
@@ -116,7 +149,6 @@ export default function SeriesTab({ series, onChanged }: Props) {
             </button>
           </div>
         </form>
-        {error && <p className="form-error">{error}</p>}
       </div>
     </div>
   );

@@ -128,6 +128,7 @@ export default function AdminLogin({ onSignedIn }: { onSignedIn: (p: AdminProfil
                   className="select"
                   value={request.region}
                   onChange={(e) => setRequest({ ...request, region: e.target.value })}
+                  required
                 >
                   <option value="">請選擇</option>
                   {REGIONS.map((r) => (

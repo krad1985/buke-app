@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SegmentCard from './SegmentCard';
 import TimecodePicker from './TimecodePicker';
 import { saveCourse } from '../../lib/coursesRepo';
@@ -28,6 +28,8 @@ function validate(c: Course): string[] {
     const n = i + 1;
     if (seg.endSec <= seg.startSec) errs.push(`第 ${n} 段：結束時間要晚於開始時間`);
     if (!c.freeNavigation && seg.questions.length === 0) errs.push(`第 ${n} 段：至少要有一題`);
+    if (seg.passRule === 'minCorrect' && (seg.minCorrectCount ?? 1) > seg.questions.length)
+      errs.push(`第 ${n} 段：需答對題數（${seg.minCorrectCount}）大於題目總數（${seg.questions.length}），學員永遠無法通過`);
     seg.questions.forEach((q, qi) => {
       const tag = `第 ${n} 段第 ${qi + 1} 題`;
       if (!q.prompt.trim()) errs.push(`${tag}：題目不可空白`);
@@ -53,6 +55,18 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
+  const [errorNonce, setErrorNonce] = useState(0);
+  const [segmentOrderChanged, setSegmentOrderChanged] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const initialDraft = useMemo(() => JSON.stringify(course), [course]);
+  const hasUnsavedChanges = JSON.stringify(draft) !== initialDraft;
+
+  // 錯誤列在段落最下方，出現時捲過去，避免按下儲存像沒反應
+  useEffect(() => {
+    if (errorNonce > 0) {
+      errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [errorNonce]);
 
   const handleTick = useCallback((sec: number, dur: number) => {
     setNow(sec);
@@ -108,12 +122,14 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
 
   const removeSegment = (index: number) => {
     if (!window.confirm(`確定刪除第 ${index + 1} 段？`)) return;
+    setSegmentOrderChanged(true);
     setDraft((prev) => ({ ...prev, segments: prev.segments.filter((_, i) => i !== index) }));
   };
 
   const moveSegment = (index: number, dir: -1 | 1) => {
     const target = index + dir;
     if (target < 0 || target >= draft.segments.length) return;
+    setSegmentOrderChanged(true);
     setDraft((prev) => {
       const list = [...prev.segments];
       [list[index], list[target]] = [list[target], list[index]];
@@ -133,9 +149,22 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
     });
   };
 
+  const handlePreview = () => {
+    if (
+      hasUnsavedChanges &&
+      !window.confirm(
+        '有未儲存的變更，預覽的是已儲存版本（新課程需先儲存才看得到）。要繼續預覽嗎？'
+      )
+    ) {
+      return;
+    }
+    window.open(`#/c/${draft.courseId}`, '_blank', 'noopener,noreferrer');
+  };
+
   const handleSave = async () => {
     if (errors.length > 0) {
       setShowErrors(true);
+      setErrorNonce((n) => n + 1);
       return;
     }
     setBusy(true);
@@ -150,6 +179,7 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
           (e instanceof Error ? e.message : String(e)) +
           '（若為 permission-denied，表示這個帳號不在 Firestore 規則的管理員名單內）'
       );
+      setErrorNonce((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -162,9 +192,9 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
           ← 回課程列表
         </button>
         <div className="row-gap">
-          <a className="btn tiny ghost" href={`#/c/${draft.courseId}`} target="_blank" rel="noreferrer">
+          <button className="btn tiny ghost" type="button" onClick={handlePreview}>
             預覽學員畫面
-          </a>
+          </button>
           <button className="btn primary" onClick={handleSave} disabled={busy}>
             {busy ? '儲存中…' : '儲存'}
           </button>
@@ -321,6 +351,11 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
             {draft.freeNavigation === true && (
               <p className="hint">自由選看模式不需要題目；之後若關閉，才需要為每個段落補題。</p>
             )}
+            {segmentOrderChanged && (
+              <p className="notice warn">
+                已調整段落順序或刪除段落，既有學員的通過紀錄可能對應到不同段落。
+              </p>
+            )}
             <div className="seg-list">
               {draft.segments.map((seg, i) => (
                 <SegmentCard
@@ -351,7 +386,7 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
       </div>
 
       {(showErrors || serverError) && (
-        <div className="panel error-box">
+        <div className="panel error-box" ref={errorRef}>
           {serverError && <p className="form-error">{serverError}</p>}
           {showErrors && errors.length > 0 && (
             <>
