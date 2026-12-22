@@ -1,4 +1,4 @@
-﻿import { deleteApp, initializeApp } from 'firebase/app';
+import { deleteApp, initializeApp } from 'firebase/app';
 import {
   EmailAuthProvider,
   createUserWithEmailAndPassword,
@@ -345,11 +345,27 @@ export async function listAdmins(): Promise<AdminProfile[]> {
     .sort((a, b) => a.email.localeCompare(b.email));
 }
 
-export async function addGrant(account: string, grant: Omit<AdminGrant, 'id'>): Promise<void> {
+const sameGrant = (
+  a: Omit<AdminGrant, 'id'>,
+  b: Omit<AdminGrant, 'id'>
+): boolean =>
+  a.role === b.role &&
+  a.region.trim() === b.region.trim() &&
+  a.classroom.trim() === b.classroom.trim() &&
+  (a.role !== 'series' ||
+    (a.seriesIds.length === b.seriesIds.length &&
+      a.seriesIds.every((id) => b.seriesIds.includes(id))));
+
+/** 加入權限；已有相同權限時不重複加入，回傳 false */
+export async function addGrant(
+  account: string,
+  grant: Omit<AdminGrant, 'id'>
+): Promise<boolean> {
   validateGrant(grant);
   const snap = await getDoc(adminRef(account));
   if (!snap.exists()) throw new Error('查不到這個帳號。');
   const profile = normalizeProfile({ ...(snap.data() as Record<string, unknown>), account });
+  if (profile.grants.some((g) => sameGrant(g, grant))) return false;
   const cleaned = cleanGrant(grant);
   await updateDoc(adminRef(account), {
     grants: [...profile.grants, { ...cleaned, id: rid() }],
@@ -357,6 +373,7 @@ export async function addGrant(account: string, grant: Omit<AdminGrant, 'id'>): 
     updatedAt: Date.now(),
   });
   logEvent({ action: 'admin.grant_add', target: profile.email, detail: { role: grant.role, region: grant.region, classroom: grant.classroom } });
+  return true;
 }
 
 /** 編輯既有權限（總管理員可改全部；區域窗口只能改自己區教室窗口的記錄系列範圍，規則把關） */
@@ -444,6 +461,9 @@ export async function submitExtraRequest(
   validateGrant(req);
   const snap = await getDoc(reqRef(uid)).catch(() => null);
   const existing = (snap?.data() as { items?: ExtraRequest[] } | undefined)?.items ?? [];
+  if (existing.some((i) => sameGrant(i, req))) {
+    throw new Error('你已經送出過相同的權限申請，請等候核准。');
+  }
   const item: ExtraRequest = { ...cleanGrant(req), id: rid(), at: Date.now() };
   await setDoc(reqRef(uid), { uid, email, name, items: [...existing, item] }, { merge: true });
 }

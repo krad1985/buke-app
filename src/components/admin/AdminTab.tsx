@@ -189,7 +189,8 @@ export default function AdminTab({ profile, series }: Props) {
   };
 
   const confirmApprove = async () => {
-    if (!approving) return;
+    if (!approving || busy) return;
+    setBusy(true);
     setError(null);
     setOk(null);
     try {
@@ -203,6 +204,8 @@ export default function AdminTab({ profile, series }: Props) {
       reload();
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -251,8 +254,8 @@ export default function AdminTab({ profile, series }: Props) {
               series={series}
             />
             <div className="field span2 row-gap">
-              <button className="btn primary" onClick={() => void confirmApprove()}>
-                確認核准
+              <button className="btn primary" disabled={busy} onClick={() => void confirmApprove()}>
+                {busy ? '核准中…' : '確認核准'}
               </button>
               <button className="btn" onClick={() => setApproving(null)}>
                 取消
@@ -285,6 +288,7 @@ export default function AdminTab({ profile, series }: Props) {
                       <td className="ta-right">
                         <button
                           className="btn tiny primary"
+                          disabled={busy}
                           onClick={() => {
                             if (it.role === 'series') {
                               approveExtraRequest(d.uid, it.id)
@@ -351,6 +355,7 @@ export default function AdminTab({ profile, series }: Props) {
                     <td className="ta-right">
                       <button
                         className="btn tiny primary"
+                        disabled={busy}
                         onClick={() => {
                           if (isSuper && p.request && p.request.role !== 'series') {
                             setApproving({
