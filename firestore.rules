@@ -221,7 +221,9 @@ service cloud.firestore {
     match /adminRequests/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || isEditor());
       allow list: if isEditor();
-      allow create, update: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid;
+      // 本人送申請；管理員核准／拒絕時要能清掉已處理的申請
+      allow update: if (signedIn() && request.auth.uid == uid) || isEditor();
       allow delete: if isEditor();
     }
 
