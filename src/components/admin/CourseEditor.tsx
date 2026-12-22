@@ -241,7 +241,11 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
                   />
                 </label>
               )}
-              {(draft.videoProvider ?? 'youtube') === 'vimeo' && (
+              {(draft.videoProvider ?? 'youtube') === 'youtube' ? (
+                <p className="hint span2">
+                  YouTube 影片不可設為「私人」，公開或不公開皆可，否則學員無法播放。
+                </p>
+              ) : (
                 <p className="hint span2">
                   Vimeo 影片的隱私要設為「任何知道連結的人」，或把本站網域加入允許清單，否則只會顯示無法播放。
                 </p>
@@ -305,7 +309,6 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
                 </label>
               </div>
             </div>
-            <p className="hint">影片需為「公開」或「不公開」。</p>
           </section>
 
           <section className="panel">
