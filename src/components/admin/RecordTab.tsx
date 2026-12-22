@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { downloadCsv } from '../../lib/csv';
 import { segmentSeconds } from '../../lib/format';
 import { listAllCourses } from '../../lib/coursesRepo';
@@ -20,6 +20,7 @@ interface Row {
   name: string;
   classroom: string;
   assignedClassroom: string;
+  classSlot: string;
   groupLarge: string;
   groupSmall: string;
   role: string;
@@ -31,6 +32,7 @@ interface Row {
 }
 
 interface GroupRow {
+  classSlot: string;
   groupLarge: string;
   groupSmall: string;
   count: number;
@@ -76,6 +78,7 @@ function buildRows(courses: Course[], records: StudentRecord[]): Row[] {
         name: rec.student.name,
         classroom: rec.student.classroom,
         assignedClassroom: rec.student.assignedClassroom ?? rec.student.addedByClassroom ?? '',
+        classSlot: rec.student.classSlot ?? '',
         groupLarge: rec.student.groupLarge,
         groupSmall: rec.student.groupSmall,
         role: rec.student.role,
@@ -94,10 +97,10 @@ function buildGroups(courses: Course[], records: StudentRecord[]): GroupRow[] {
   const map = new Map<string, GroupRow>();
   for (const rec of records) {
     const g = rec.student;
-    const key = `${g.groupLarge}|${g.groupSmall}`;
+    const key = `${g.classSlot ?? ''}|${g.groupLarge}|${g.groupSmall}`;
     const row =
       map.get(key) ??
-      ({ groupLarge: g.groupLarge, groupSmall: g.groupSmall, count: 0, perCourse: {}, done: 0, total: 0 } as GroupRow);
+      ({ classSlot: g.classSlot ?? '', groupLarge: g.groupLarge, groupSmall: g.groupSmall, count: 0, perCourse: {}, done: 0, total: 0 } as GroupRow);
     row.count += 1;
     for (const course of courses) {
       const passed = rec.progress[course.courseId]?.passed.length ?? 0;
@@ -111,7 +114,10 @@ function buildGroups(courses: Course[], records: StudentRecord[]): GroupRow[] {
     map.set(key, row);
   }
   return [...map.values()].sort(
-    (a, b) => a.groupLarge.localeCompare(b.groupLarge) || a.groupSmall.localeCompare(b.groupSmall)
+    (a, b) =>
+      a.classSlot.localeCompare(b.classSlot) ||
+      a.groupLarge.localeCompare(b.groupLarge) ||
+      a.groupSmall.localeCompare(b.groupSmall)
   );
 }
 
@@ -146,12 +152,13 @@ function SeriesSection({
 
   const handleExportGroups = () => {
     const header = [
-      '區域', '大組', '小組', '人數',
+      '區域', '時段', '大組', '小組', '人數',
       ...courses.map((_c, i) => `${codeOf(i)} 完成率%`),
       '總完成率%',
     ];
     const body = groups.map((g) => [
       region,
+      g.classSlot,
       g.groupLarge,
       g.groupSmall,
       g.count,
@@ -165,7 +172,7 @@ function SeriesSection({
 
   const handleExport = () => {
     const header = [
-      '區域', '學員代碼', '母班', '所屬教室', '大組', '小組', '身份', '姓名',
+      '區域', '學員代碼', '母班', '所屬教室', '時段', '大組', '小組', '身份', '姓名',
       ...courses.map((_c, i) => codeOf(i)),
       '完課數', '已學習時數(分)', '最後更新',
     ];
@@ -174,6 +181,7 @@ function SeriesSection({
       r.studentId,
       r.classroom,
       r.assignedClassroom,
+      r.classSlot,
       r.groupLarge,
       r.groupSmall,
       r.role,
@@ -190,7 +198,7 @@ function SeriesSection({
 
   const handleExportDetail = () => {
     const header = [
-      '區域', '學員代碼', '姓名', '母班', '所屬教室', '大組', '小組', '身份', '儲訓類別', '初培重培',
+      '區域', '學員代碼', '姓名', '母班', '所屬教室', '時段', '大組', '小組', '身份', '儲訓類別', '初培重培',
       '系列', '課程', '狀態', '已通過段數', '總段數', '已學習時數(分)', '最後更新',
     ];
     const body: (string | number)[][] = [];
@@ -206,6 +214,7 @@ function SeriesSection({
           rec.student.name,
           rec.student.classroom,
           rec.student.assignedClassroom ?? rec.student.addedByClassroom ?? '',
+          rec.student.classSlot ?? '',
           rec.student.groupLarge,
           rec.student.groupSmall,
           rec.student.role,
@@ -283,6 +292,8 @@ function SeriesSection({
                   <th>姓名</th>
                   <th>母班</th>
                   <th>所屬教室</th>
+                  <th>時段</th>
+                  <th>時段</th>
                   <th>大組</th>
                   <th>小組</th>
                   <th>身份</th>
@@ -304,6 +315,7 @@ function SeriesSection({
                     </td>
                     <td>{r.classroom}</td>
                     <td>{r.assignedClassroom}</td>
+                    <td>{r.classSlot}</td>
                     <td>{r.groupLarge}</td>
                     <td>{r.groupSmall}</td>
                     <td>{r.role}</td>
@@ -342,7 +354,8 @@ function SeriesSection({
               </thead>
               <tbody>
                 {groups.map((g) => (
-                  <tr key={`${g.groupLarge}-${g.groupSmall}`}>
+                  <tr key={`${g.classSlot}-${g.groupLarge}-${g.groupSmall}`}>
+                    <td>{g.classSlot || '—'}</td>
                     <td>{g.groupLarge || '—'}</td>
                     <td>{g.groupSmall || '—'}</td>
                     <td className="mono">{g.count}</td>
@@ -380,6 +393,8 @@ export default function RecordTab({ profile, series }: Props) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [records, setRecords] = useState<StudentRecord[] | null>(null);
   const [onlyRecorded, setOnlyRecorded] = useState(false);
+  /** ''＝全部時段；'__none'＝未設定時段；其餘為時段名稱 */
+  const [slotFilter, setSlotFilter] = useState('');
   const [activeSeriesId, setActiveSeriesId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -422,6 +437,14 @@ export default function RecordTab({ profile, series }: Props) {
     void load();
   }, [load]);
 
+  const slotOptions = useMemo(
+    () =>
+      [...new Set((records ?? []).map((r) => r.student.classSlot ?? '').filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [records]
+  );
+
   /** 依系列分區：只保留有上架課程的系列；學員只列出有參加該系列的人 */
   const sections = useMemo<Section[]>(() => {
     if (!records) return [];
@@ -429,7 +452,15 @@ export default function RecordTab({ profile, series }: Props) {
     for (const s of series) {
       const secCourses = courses.filter((c) => c.seriesId === s.seriesId);
       if (secCourses.length === 0) continue;
-      const secRecords = records.filter((r) => (r.student.seriesIds ?? []).includes(s.seriesId));
+      const secRecords = records.filter(
+        (r) =>
+          (r.student.seriesIds ?? []).includes(s.seriesId) &&
+          (slotFilter === ''
+            ? true
+            : slotFilter === '__none'
+              ? (r.student.classSlot ?? '') === ''
+              : (r.student.classSlot ?? '') === slotFilter)
+      );
       out.push({
         series: s,
         courses: secCourses,
@@ -439,7 +470,7 @@ export default function RecordTab({ profile, series }: Props) {
       });
     }
     return out;
-  }, [records, courses, series]);
+  }, [records, courses, series, slotFilter]);
 
   const active = sections.find((s) => s.series.seriesId === activeSeriesId) ?? sections[0] ?? null;
 
@@ -484,6 +515,24 @@ export default function RecordTab({ profile, series }: Props) {
               <span className="hint">
                 {region}・學員 {records?.length ?? 0} 人・系列 {sections.length} 個
               </span>
+              <div className="row-gap">
+                {slotOptions.length > 0 && (
+                  <select
+                    className="select"
+                    style={{ width: 150 }}
+                    value={slotFilter}
+                    onChange={(e) => setSlotFilter(e.target.value)}
+                    aria-label="依時段篩選"
+                  >
+                    <option value="">全部時段</option>
+                    {slotOptions.map((slot) => (
+                      <option key={slot} value={slot}>
+                        {slot}
+                      </option>
+                    ))}
+                    <option value="__none">未設定時段</option>
+                  </select>
+                )}
               <label className="checkline">
                 <input
                   type="checkbox"
@@ -492,6 +541,7 @@ export default function RecordTab({ profile, series }: Props) {
                 />
                 <span>只列有紀錄的學員</span>
               </label>
+              </div>
             </div>
             {error && <p className="form-error mt-8">{error}</p>}
           </div>

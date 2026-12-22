@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { downloadCsv } from '../../lib/csv';
 import { listAllCourses } from '../../lib/coursesRepo';
 import { loadRegionRecords } from '../../lib/progressRepo';
@@ -19,7 +19,7 @@ import { REGIONS } from '../../lib/regions';
 import type { AdminProfile, Series, Student } from '../../types';
 import type { RosterRow } from '../../lib/roster';
 
-const TEMPLATE_HEADER = ['學員代碼', '學員姓名', '母班行政組織', '所屬教室', '大組', '小組', '身份別', '手機'];
+const TEMPLATE_HEADER = ['學員代碼', '學員姓名', '母班行政組織', '所屬教室', '時段', '大組', '小組', '身份別', '手機'];
 
 export default function StudentTab({ profile, series }: { profile: AdminProfile; series: Series[] }) {
   const fixedRegion =
@@ -35,6 +35,8 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
   const [search, setSearch] = useState('');
   /** ''＝全部；'__none'＝未指定系列；其餘為 seriesId */
   const [seriesFilter, setSeriesFilter] = useState('');
+  /** ''＝全部時段；'__none'＝未設定時段；其餘為時段名稱 */
+  const [slotFilter, setSlotFilter] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<Student | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -95,7 +97,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     if (filtered.length === 0) return;
     const extraKeys = [...new Set(filtered.flatMap((s) => Object.keys(s.extra ?? {})))];
     const header = [
-      '區域', '學員代碼', '姓名', '手機', '母班', '所屬教室', '大組', '小組', '身份',
+      '區域', '學員代碼', '姓名', '手機', '母班', '所屬教室', '時段', '大組', '小組', '身份',
       ...extraKeys, '系列',
     ];
     const body = filtered.map((s) => [
@@ -105,6 +107,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
       s.phone ?? '',
       s.classroom,
       s.assignedClassroom ?? s.addedByClassroom ?? '',
+      s.classSlot ?? '',
       s.groupLarge,
       s.groupSmall,
       s.role,
@@ -154,6 +157,8 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     return filterByClassroom(students ?? []).filter((s) => {
       if (seriesFilter === '__none' && s.seriesIds.length > 0) return false;
       if (seriesFilter && seriesFilter !== '__none' && !s.seriesIds.includes(seriesFilter)) return false;
+      if (slotFilter === '__none' && (s.classSlot ?? '') !== '') return false;
+      if (slotFilter && slotFilter !== '__none' && (s.classSlot ?? '') !== slotFilter) return false;
       if (!q) return true;
       return (
         s.name.includes(q) ||
@@ -161,10 +166,20 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
         (s.phone ?? '').includes(q) ||
         s.classroom.includes(q) ||
         (s.assignedClassroom ?? '').includes(q) ||
+        (s.classSlot ?? '').includes(q) ||
         s.groupSmall.includes(q)
       );
     });
-  }, [students, search, seriesFilter, filterByClassroom]);
+  }, [students, search, seriesFilter, slotFilter, filterByClassroom]);
+
+  /** 名單裡出現過的時段（篩選選單用） */
+  const slotOptions = useMemo(
+    () =>
+      [...new Set(filterByClassroom(students ?? []).map((s) => s.classSlot ?? '').filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b)
+      ),
+    [students, filterByClassroom]
+  );
 
   /** 學員所屬系列名稱（僅顯示此帳號可見的系列；其餘以「其他系列」表示） */
   const seriesLabel = (s: Student) => {
@@ -221,7 +236,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
 
     const extraKeys = [...new Set(chosen.flatMap((s) => Object.keys(s.extra ?? {})))];
     const header = [
-      '區域', '學員代碼', '姓名', '母班', '大組', '小組', '身份', '系列',
+      '區域', '學員代碼', '姓名', '母班', '時段', '大組', '小組', '身份', '系列',
       ...extraKeys,
       ...courseList.map((c) => `${c.title}（進度）`),
       '完課數', '學習時數(分)', '最後更新',
@@ -250,6 +265,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
         s.studentId,
         s.name,
         s.classroom,
+        s.classSlot ?? '',
         s.groupLarge,
         s.groupSmall,
         s.role,
@@ -407,7 +423,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                 rows={5}
                 value={text}
                 onChange={(e) => handleText(e.target.value)}
-                placeholder={'學員代碼\t學員姓名\t母班行政組織\t所屬教室\t大組\t小組\t身份別\t手機'}
+                placeholder={'學員代碼\t學員姓名\t母班行政組織\t所屬教室\t時段\t大組\t小組\t身份別\t手機'}
               />
             </details>
 
@@ -423,6 +439,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                         <th>手機</th>
                         <th>母班</th>
                         <th>所屬教室</th>
+                        <th>時段</th>
                         <th>大組</th>
                         <th>小組</th>
                         <th>身份</th>
@@ -436,6 +453,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                           <td className="mono">{r.phone || '—'}</td>
                           <td>{r.classroom}</td>
                           <td>{r.assignedClassroom ?? (fixedClassroom || '—')}</td>
+                          <td>{r.classSlot ?? '—'}</td>
                           <td>{r.groupLarge}</td>
                           <td>{r.groupSmall}</td>
                           <td>{r.role}</td>
@@ -528,6 +546,15 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                   {!!fixedClassroom && (
                     <span className="hint">所屬教室由區域窗口維護。</span>
                   )}
+                </label>
+                <label className="field">
+                  <span>時段</span>
+                  <input
+                    className="input"
+                    value={editing.classSlot ?? ''}
+                    onChange={(e) => setEditing({ ...editing, classSlot: e.target.value })}
+                    placeholder="例：週二上午"
+                  />
                 </label>
                 <label className="field">
                   <span>大組</span>
@@ -641,6 +668,23 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                     </option>
                   ))}
                 </select>
+                {slotOptions.length > 0 && (
+                  <select
+                    className="select"
+                    style={{ width: 150 }}
+                    value={slotFilter}
+                    onChange={(e) => setSlotFilter(e.target.value)}
+                    aria-label="依時段篩選"
+                  >
+                    <option value="">全部時段</option>
+                    {slotOptions.map((slot) => (
+                      <option key={slot} value={slot}>
+                        {slot}
+                      </option>
+                    ))}
+                    <option value="__none">未設定時段</option>
+                  </select>
+                )}
                 <input
                   className="input"
                   style={{ width: 200 }}
@@ -669,6 +713,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                       <th>手機</th>
                       <th>母班</th>
                       <th>所屬教室</th>
+                      <th>時段</th>
                       <th>大組</th>
                       <th>小組</th>
                       <th>身份</th>
@@ -702,6 +747,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                         <td className="mono">{s.phone || ''}</td>
                         <td>{s.classroom}</td>
                         <td>{s.assignedClassroom ?? s.addedByClassroom ?? ''}</td>
+                        <td>{s.classSlot ?? ''}</td>
                         <td>{s.groupLarge}</td>
                         <td>{s.groupSmall}</td>
                         <td>{s.role}</td>

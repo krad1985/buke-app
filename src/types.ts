@@ -86,6 +86,8 @@ export interface Student {
   groupLarge: string;
   /** 小組 */
   groupSmall: string;
+  /** 時段（同週多個時段的班，組別可能同名，靠時段區分；未設定為空字串） */
+  classSlot?: string;
   /** 身份別：學員／輔導員… */
   role: string;
   region: string;

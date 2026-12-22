@@ -1,4 +1,4 @@
-﻿import {
+import {
   arrayUnion,
   collection,
   deleteDoc,
@@ -84,6 +84,7 @@ const publicPayload = (s: {
   assignedClassroom?: string;
   groupLarge: string;
   groupSmall: string;
+  classSlot?: string;
   role: string;
 }) => ({
   studentId: s.studentId,
@@ -93,6 +94,7 @@ const publicPayload = (s: {
   assignedClassroom: s.assignedClassroom ?? '',
   groupLarge: s.groupLarge,
   groupSmall: s.groupSmall,
+  classSlot: s.classSlot ?? '',
   role: s.role,
 });
 
@@ -125,6 +127,7 @@ function normalizeStudent(s: Student): Student {
     ...s,
     groupLarge: s.groupLarge ?? '',
     groupSmall: s.groupSmall ?? '',
+    classSlot: s.classSlot ?? '',
     seriesIds: Array.isArray(s.seriesIds) ? s.seriesIds : [],
     extra: s.extra && typeof s.extra === 'object' ? s.extra : {},
   };
@@ -252,6 +255,8 @@ export interface RosterRow {
   assignedClassroom?: string;
   groupLarge: string;
   groupSmall: string;
+  /** 時段（檔案的時段欄）；undefined＝檔案沒有時段欄，匯入時不動既有設定 */
+  classSlot?: string;
   role: string;
   /** 未對應到標準欄位的其他欄位（原樣保留） */
   extra: Record<string, string>;
@@ -283,6 +288,8 @@ const HEADER_MAP: Record<string, ColumnKey> = {
   大組: 'groupLarge',
   小組: 'groupSmall',
   組別: 'groupSmall',
+  時段: 'classSlot',
+  上課時段: 'classSlot',
   身份別: 'role',
   身份: 'role',
   身分: 'role',
@@ -372,6 +379,7 @@ export function parseRosterMatrix(matrix: string[][]): { rows: RosterRow[]; erro
         : undefined,
       groupLarge: pick('groupLarge'),
       groupSmall: pick('groupSmall'),
+      classSlot: cols.includes('classSlot') ? pick('classSlot') : undefined,
       role: pick('role'),
       extra,
     });
@@ -475,6 +483,7 @@ export async function importRoster(
             : {}),
           groupLarge: row.groupLarge,
           groupSmall: row.groupSmall,
+          ...(row.classSlot !== undefined ? { classSlot: row.classSlot } : {}),
           role: row.role,
           extra: row.extra,
           updatedAt: Date.now(),
@@ -494,9 +503,11 @@ export async function importRoster(
         assignedClassroom: assigned ?? '',
         groupLarge: row.groupLarge,
         groupSmall: row.groupSmall,
+        classSlot: row.classSlot ?? '',
         role: row.role,
       });
       if (assigned === undefined) delete (pub as Partial<typeof pub>).assignedClassroom;
+      if (row.classSlot === undefined) delete (pub as Partial<typeof pub>).classSlot;
       batch.set(
         publicDoc(region, studentId),
         {

@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDuration, fmtTime, segmentSeconds } from '../lib/format';
 import { IconPause, IconPlay, IconUsers } from './Icons';
 import { createPlayer, SEEK_HOLD_MS, type PlayerHandle } from '../lib/player';
@@ -294,6 +294,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
         if (!alive) return;
         const same = list.filter(
           (s) =>
+            (s.classSlot ?? '') === (student.classSlot ?? '') &&
             s.groupLarge === student.groupLarge &&
             s.groupSmall === student.groupSmall &&
             (s.groupLarge !== '' || s.groupSmall !== '') &&
@@ -318,6 +319,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
       const list = await listPublicStudentsInRegion(student.region);
       const same = list.filter(
         (s) =>
+          (s.classSlot ?? '') === (student.classSlot ?? '') &&
           s.groupLarge === student.groupLarge &&
           s.groupSmall === student.groupSmall &&
           (s.groupLarge !== '' || s.groupSmall !== '') &&
