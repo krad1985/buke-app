@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import AdminLogin from './AdminLogin';
 import AdminTab from './AdminTab';
 import CourseTab from './CourseTab';
@@ -11,7 +11,7 @@ import StatsTab from './StatsTab';
 import CourseViewTab from './CourseViewTab';
 import ClassroomNameInput from './ClassroomNameInput';
 import { setAuditOwner } from '../../lib/audit';
-import { applyActive, loadProfile, logoutAdmin, roleLabel, submitExtraRequest, watchAuth } from '../../lib/admins';
+import { addGrant, applyActive, loadProfile, logoutAdmin, roleLabel, submitExtraRequest, watchAuth } from '../../lib/admins';
 import { listSeries } from '../../lib/series';
 import { REGIONS } from '../../lib/regions';
 import type { AdminGrant, AdminProfile, Series } from '../../types';
@@ -216,6 +216,10 @@ export default function AdminApp() {
             profile={profile}
             series={series}
             onClose={() => setReqOpen(false)}
+            onGranted={async () => {
+              const p = await loadProfile(profile.account);
+              if (p) setProfile(applyActive(p, activeGrantId));
+            }}
           />
         </div>
       )}
@@ -259,10 +263,12 @@ function ExtraRequestForm({
   profile,
   series,
   onClose,
+  onGranted,
 }: {
   profile: AdminProfile;
   series: Series[];
   onClose: () => void;
+  onGranted: () => Promise<void>;
 }) {
   const [role, setRole] = useState<AdminGrant["role"]>("classroom");
   const [region, setRegion] = useState(profile.region || "");
@@ -273,12 +279,40 @@ function ExtraRequestForm({
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // 區域窗口追加自己區的教室窗口權限，層級在自己管轄範圍內，直接加入不送申請
+  const ownRegionGrant =
+    role === 'classroom'
+      ? profile.grants.find((g) => g.role === 'region' && g.region === region)
+      : undefined;
+  const canSelfGrant = !!ownRegionGrant && profile.grants.length <= 3;
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     setMsg(null);
     try {
+      if (canSelfGrant && ownRegionGrant) {
+        const exists = profile.grants.some(
+          (g) => g.role === 'classroom' && g.region === region && g.classroom === classroom.trim()
+        );
+        if (exists) {
+          setMsg(`你已經是「${region}／${classroom.trim()}」教室窗口了。`);
+          return;
+        }
+        await addGrant(profile.account, {
+          role: 'classroom',
+          region,
+          classroom: classroom.trim(),
+          seriesIds: [],
+          recordSeriesIds: ownRegionGrant.recordSeriesIds
+            ? [...ownRegionGrant.recordSeriesIds]
+            : undefined,
+        });
+        await onGranted();
+        setMsg(`已加入「${region}／${classroom.trim()}」教室窗口權限，可在上方切換身分。`);
+        return;
+      }
       await submitExtraRequest(profile.account, profile.email, profile.name, {
         role,
         region: role === "series" ? "" : region,
@@ -355,10 +389,13 @@ function ExtraRequestForm({
           <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="例：我同時負責民雄教室" />
         </label>
       </div>
+      {canSelfGrant && (
+        <p className="hint">你是{region}區域窗口，自己區的教室窗口權限可直接加入，不需總管理員核准。</p>
+      )}
       {err && <p className="form-error">{err}</p>}
       {msg && <p className="form-ok">{msg}</p>}
       <button className="btn primary" type="submit" disabled={busy}>
-        {busy ? "送出中…" : "送出申請"}
+        {busy ? "處理中…" : canSelfGrant ? "直接加入權限" : "送出申請"}
       </button>
     </form>
   );

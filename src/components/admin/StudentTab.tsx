@@ -221,6 +221,8 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
       })
       .sort(
         (a, b) =>
+          // 時段優先；沒填時段的排在有時段的後面
+          ((a.classSlot ?? '') === '' ? 1 : 0) - ((b.classSlot ?? '') === '' ? 1 : 0) ||
           (a.classSlot ?? '').localeCompare(b.classSlot ?? '') ||
           a.groupLarge.localeCompare(b.groupLarge) ||
           a.groupSmall.localeCompare(b.groupSmall) ||
