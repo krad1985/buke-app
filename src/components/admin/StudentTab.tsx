@@ -19,6 +19,16 @@ import { REGIONS } from '../../lib/regions';
 import type { AdminProfile, Series, Student } from '../../types';
 import type { RosterRow } from '../../lib/roster';
 
+const EXPORT_STANDARD_KEYS = new Set([
+  '區域', '學員代碼', '學員編號', '編號', '姓名', '學員姓名', '手機', '手機號碼', '電話',
+  '母班', '母班行政組織', '所屬教室', '教室', '時段', '上課時段', '大組', '小組', '組別',
+  '身份', '身份別', '身分', '系列',
+]);
+const extraKeysOf = (list: Student[]) =>
+  [...new Set(list.flatMap((s) => Object.keys(s.extra ?? {})))].filter(
+    (k) => !EXPORT_STANDARD_KEYS.has(k)
+  );
+
 const TEMPLATE_HEADER = ['學員代碼', '學員姓名', '母班行政組織', '所屬教室', '時段', '大組', '小組', '身份別', '手機'];
 
 /** 篩選條件可選的欄位 */
@@ -113,7 +123,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
 
   const handleExportRoster = () => {
     if (filtered.length === 0) return;
-    const extraKeys = [...new Set(filtered.flatMap((s) => Object.keys(s.extra ?? {})))];
+    const extraKeys = extraKeysOf(filtered);
     const header = [
       '區域', '學員代碼', '姓名', '手機', '母班', '所屬教室', '時段', '大組', '小組', '身份',
       ...extraKeys, '系列',
@@ -307,7 +317,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     }
     const [courseList, records] = loaded;
 
-    const extraKeys = [...new Set(chosen.flatMap((s) => Object.keys(s.extra ?? {})))];
+    const extraKeys = extraKeysOf(chosen);
     const header = [
       '區域', '學員代碼', '姓名', '母班', '時段', '大組', '小組', '身份', '系列',
       ...extraKeys,

@@ -402,10 +402,11 @@ export function parseRosterMatrix(matrix: string[][]): { rows: RosterRow[]; erro
       return idx >= 0 ? cells[idx] ?? '' : '';
     };
 
-    // 未對應到標準欄位的欄位，原樣保留（儲訓類別、初培重培…）
+    // 未對應到標準欄位的欄位，原樣保留（儲訓類別、初培重培…）；
+    // 區域、系列由系統欄位處理，不重複存入
     const extra: Record<string, string> = {};
     header.forEach((title, idx) => {
-      if (!title || cols[idx]) return;
+      if (!title || cols[idx] || title === '區域' || title === '系列') return;
       const value = (cells[idx] ?? '').trim();
       if (value) extra[title] = value;
     });
