@@ -653,6 +653,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
                     : `${fmtTime(Math.max(shownTime - segStart, 0))} / ${fmtTime(Math.max(segEnd - segStart, 0))}`}
                 </span>
 
+                {course.allowSpeedChange === true && (
                 <select
                   className="speed"
                   value={rate}
@@ -666,6 +667,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
                     </option>
                   ))}
                 </select>
+                )}
 
                 <button
                   className="btn tiny"

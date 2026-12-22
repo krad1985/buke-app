@@ -295,6 +295,14 @@ export default function CourseEditor({ course, series, onSaved, onCancel }: Prop
                   />
                   <span>自由選看（不需答題解鎖）</span>
                 </label>
+                <label className="checkline">
+                  <input
+                    type="checkbox"
+                    checked={draft.allowSpeedChange === true}
+                    onChange={(e) => patch({ allowSpeedChange: e.target.checked })}
+                  />
+                  <span>開放調整播放倍數</span>
+                </label>
               </div>
             </div>
             <p className="hint">影片需為「公開」或「不公開」。</p>

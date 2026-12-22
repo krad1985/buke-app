@@ -18,6 +18,7 @@ function normalizeCourse(course: Course): Course {
     videoHash: provider === 'vimeo' ? (course.videoHash ?? '').trim() : '',
     sortOrder: Number.isFinite(course.sortOrder) ? course.sortOrder : 0,
     allowRewatch: course.allowRewatch !== false,
+    allowSpeedChange: course.allowSpeedChange === true,
     segments: normalizeSegments(course.segments),
   };
 }
@@ -37,6 +38,7 @@ export async function listAllCourses(): Promise<Course[]> {
         youtubeVideoId: data.youtubeVideoId ?? '',
         isPublished: data.isPublished === true,
         allowRewatch: data.allowRewatch !== false,
+        allowSpeedChange: data.allowSpeedChange === true,
         sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 0,
         segments: normalizeSegments(Array.isArray(data.segments) ? data.segments : []),
       } as Course;
@@ -74,6 +76,7 @@ export function emptyCourse(courseId: string): Course {
     isPublished: false,
     sortOrder: 1,
     allowRewatch: true,
+    allowSpeedChange: false,
     segments: [],
   };
 }

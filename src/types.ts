@@ -57,6 +57,8 @@ export interface Course {
   allowRewatch: boolean;
   /** 自由選看：不需答題解鎖，任何段落都能直接點開 */
   freeNavigation?: boolean;
+  /** 是否開放學員調整播放倍數（未設定＝不開放） */
+  allowSpeedChange?: boolean;
   segments: Segment[];
 }
 
