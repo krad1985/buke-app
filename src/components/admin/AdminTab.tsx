@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   addGrant,
   approveAdmin,
@@ -66,6 +66,29 @@ export default function AdminTab({ profile, series }: Props) {
   const [approving, setApproving] = useState<Approving | null>(null);
 
   const [editingGrants, setEditingGrants] = useState<string | null>(null);
+  const approvingRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
+  const grantEditorRef = useRef<HTMLDivElement>(null);
+
+  const scrollToId = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  // 核准面板開在頁面最上方，按下核准後捲到面板，避免看起來沒動靜
+  useEffect(() => {
+    if (approving) {
+      approvingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [approving]);
+  useEffect(() => {
+    if (editingGrants) {
+      grantEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [editingGrants]);
+  useEffect(() => {
+    if (ok || error) {
+      messageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [ok, error]);
   const [pending, setPending] = useState<AdminProfile[] | null>(null);
   const [extraDocs, setExtraDocs] = useState<ExtraRequestDoc[]>([]);
 
@@ -187,13 +210,36 @@ export default function AdminTab({ profile, series }: Props) {
     <div className="admin-home">
       <div className="admin-toolbar">
         <h2>{isSuper ? '管理員' : '教室窗口'}</h2>
+        <div className="row-gap">
+          {isSuper && extraDocs.length > 0 && (
+            <button className="btn small" onClick={() => scrollToId('admin-extra')}>
+              追加權限申請
+            </button>
+          )}
+          {pendingVisible.length > 0 && (
+            <button className="btn small" onClick={() => scrollToId('admin-pending')}>
+              待核准申請（{pendingVisible.length}）
+            </button>
+          )}
+          <button className="btn small" onClick={() => scrollToId('admin-existing')}>
+            現有帳號
+          </button>
+          <button className="btn small" onClick={() => scrollToId('admin-batch')}>
+            批次建立
+          </button>
+          <button className="btn small" onClick={() => scrollToId('admin-create')}>
+            {isSuper ? '新增管理員' : '新增教室窗口'}
+          </button>
+        </div>
       </div>
 
-      {error && <p className="form-error">{error}</p>}
-      {ok && <p className="form-ok">{ok}</p>}
+      <div ref={messageRef}>
+        {error && <p className="form-error">{error}</p>}
+        {ok && <p className="form-ok">{ok}</p>}
+      </div>
 
       {approving && (
-        <div className="panel mb-16">
+        <div className="panel mb-16" ref={approvingRef}>
           <h3>
             核准 {approving.email}
             <span className="hint">（{approving.role === 'region' ? '區域窗口' : '教室窗口'}）</span>
@@ -217,7 +263,7 @@ export default function AdminTab({ profile, series }: Props) {
       )}
 
       {isSuper && extraDocs.length > 0 && (
-        <div className="panel mb-16">
+        <div className="panel mb-16" id="admin-extra">
           <h3>追加權限申請</h3>
           <div className="table-scroll">
             <table className="admin-table">
@@ -282,7 +328,7 @@ export default function AdminTab({ profile, series }: Props) {
       )}
 
       {pendingVisible.length > 0 && (
-        <div className="panel mb-16">
+        <div className="panel mb-16" id="admin-pending">
           <h3>待核准申請（{pendingVisible.length}）</h3>
           <div className="table-scroll">
             <table className="admin-table">
@@ -353,7 +399,7 @@ export default function AdminTab({ profile, series }: Props) {
         </div>
       )}
 
-      <div className="panel">
+      <div className="panel" id="admin-existing">
         <h3>現有帳號</h3>
         {admins === null ? (
           <p className="hint">載入中…</p>
@@ -443,6 +489,7 @@ export default function AdminTab({ profile, series }: Props) {
         )}
 
         {editingGrants && (
+          <div ref={grantEditorRef}>
           <GrantEditor
             target={visible.find((a) => a.account === editingGrants) ?? null}
             series={series}
@@ -465,9 +512,11 @@ export default function AdminTab({ profile, series }: Props) {
             }}
             onClose={() => setEditingGrants(null)}
           />
+          </div>
         )}
       </div>
 
+      <div id="admin-batch">
       <BatchClassroomImport
         profile={profile}
         series={series}
@@ -475,8 +524,9 @@ export default function AdminTab({ profile, series }: Props) {
         pending={pending ?? []}
         onDone={reload}
       />
+      </div>
 
-      <div className="panel mt-16">
+      <div className="panel mt-16" id="admin-create">
         <h3>{isSuper ? '新增管理員' : '新增教室窗口'}</h3>
         <form onSubmit={submit} className="form-grid">
           <label className="field">

@@ -525,8 +525,13 @@ export async function importRoster(
 
   const entries = [...byId.entries()];
   // 匯入前先記下既有電話，之後才能把改號的學員從舊號碼索引移除
-  const existingBefore = await listStudentsInRegion(region).catch(() => [] as Student[]);
+  const existingBefore = await listStudentsInRegion(region, options.classroom).catch(
+    () => [] as Student[]
+  );
   const oldPhoneById = new Map(existingBefore.map((s) => [s.studentId, s.phone ?? '']));
+  const knownIds = new Set(existingBefore.map((s) => s.studentId));
+  let nextImportOrder =
+    existingBefore.reduce((m, s) => Math.max(m, s.importOrder ?? 0), 0) + 1;
   let created = 0;
   for (let i = 0; i < entries.length; i += 200) {
     const batch = writeBatch(db);
@@ -558,6 +563,7 @@ export async function importRoster(
           ...(row.classSlot !== undefined ? { classSlot: row.classSlot } : {}),
           role: row.role,
           extra: row.extra,
+          ...(knownIds.has(studentId) ? {} : { importOrder: nextImportOrder++ }),
           updatedAt: Date.now(),
           ...(options.seriesId ? { seriesIds: arrayUnion(options.seriesId) } : {}),
         },

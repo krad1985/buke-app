@@ -206,21 +206,29 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
 
   const filtered = useMemo(() => {
     const q = search.trim();
-    return filterByClassroom(students ?? []).filter((s) => {
+    const roleRank = (role: string) => {
+      const order = ['班長', '輔導員', '關懷員', '學員', '義工'];
+      const i = order.findIndex((k) => role.includes(k));
+      return i >= 0 ? i : role ? order.length : order.length + 1;
+    };
+    return filterByClassroom(students ?? [])
+      .filter((s) => {
       if (!conds.every((c) => matchCond(s, c))) return false;
       if (!q) return true;
       return (
-        s.name.includes(q) ||
-        s.studentId.includes(q) ||
-        (s.phone ?? '').includes(q) ||
-        s.classroom.includes(q) ||
-        (s.assignedClassroom ?? '').includes(q) ||
-        (s.classSlot ?? '').includes(q) ||
-        s.groupLarge.includes(q) ||
-        s.groupSmall.includes(q) ||
-        s.role.includes(q)
+        s.name.includes(q) || s.studentId.includes(q) || (s.phone ?? '').includes(q)
       );
-    });
+      })
+      .sort(
+        (a, b) =>
+          (a.classSlot ?? '').localeCompare(b.classSlot ?? '') ||
+          a.groupLarge.localeCompare(b.groupLarge) ||
+          a.groupSmall.localeCompare(b.groupSmall) ||
+          roleRank(a.role) - roleRank(b.role) ||
+          (a.importOrder ?? Number.MAX_SAFE_INTEGER) -
+            (b.importOrder ?? Number.MAX_SAFE_INTEGER) ||
+          a.studentId.localeCompare(b.studentId)
+      );
   }, [students, search, conds, matchCond, filterByClassroom]);
 
   /** 某欄位在名單裡出現過的值（篩選值選單用）；系列回傳 id 與名稱 */
@@ -760,7 +768,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                 <input
                   className="input"
                   style={{ width: 220 }}
-                  placeholder="搜尋代碼 / 姓名 / 手機 / 教室 / 組別"
+                  placeholder="搜尋代碼 / 姓名 / 手機"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
