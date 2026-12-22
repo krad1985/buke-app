@@ -293,7 +293,6 @@ function SeriesSection({
                   <th>母班</th>
                   <th>所屬教室</th>
                   <th>時段</th>
-                  <th>時段</th>
                   <th>大組</th>
                   <th>小組</th>
                   <th>身份</th>
@@ -341,6 +340,7 @@ function SeriesSection({
             <table className="admin-table compact">
               <thead>
                 <tr>
+                  <th>時段</th>
                   <th>大組</th>
                   <th>小組</th>
                   <th>人數</th>
