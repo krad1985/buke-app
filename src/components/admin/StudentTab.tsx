@@ -732,9 +732,20 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                     </button>
                   </>
                 )}
+                <input
+                  className="input"
+                  style={{ width: 220 }}
+                  placeholder="搜尋代碼 / 姓名 / 手機"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
                 <button className="btn small" onClick={handleExportRoster} disabled={filtered.length === 0}>
                   匯出名單
                 </button>
+              </div>
+            </div>
+            <div className="row-gap" style={{ margin: '10px 0 14px' }}>
+              <span className="hint">篩選</span>
                 {conds.map((cond, i) => (
                   <span key={i} className="row-gap" style={{ gap: 4 }}>
                     <select
@@ -776,14 +787,20 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                     </select>
                   </span>
                 ))}
-                <input
-                  className="input"
-                  style={{ width: 220 }}
-                  placeholder="搜尋代碼 / 姓名 / 手機"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
+              {conds.some((c) => c.field && c.value) && (
+                <button
+                  className="btn small ghost"
+                  onClick={() =>
+                    setConds([
+                      { field: '', value: '' },
+                      { field: '', value: '' },
+                      { field: '', value: '' },
+                    ])
+                  }
+                >
+                  清除篩選
+                </button>
+              )}
             </div>
 
             {students === null ? (
