@@ -265,13 +265,11 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
   const setCond = (i: number, patch: Partial<FilterCond>) =>
     setConds((prev) => prev.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
 
-  /** 學員所屬系列名稱（僅顯示此帳號可見的系列；其餘以「其他系列」表示） */
-  const seriesLabel = (s: Student) => {
-    if (s.seriesIds.length === 0) return '';
-    return s.seriesIds
+  /** 學員所屬系列名稱（匯出用；其餘以「其他系列」表示） */
+  const seriesLabel = (s: Student) =>
+    s.seriesIds
       .map((id) => series.find((x) => x.seriesId === id)?.name ?? '其他系列')
       .join('、');
-  };
 
   const allChecked = filtered.length > 0 && filtered.every((s) => selected.includes(s.studentId));
 
@@ -802,7 +800,6 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                       </th>
                       <th>學員代碼</th>
                       <th>姓名</th>
-                      <th>系列</th>
                       <th>手機</th>
                       <th>母班</th>
                       <th>所屬教室</th>
@@ -812,6 +809,7 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                       <th>身份</th>
                       <th>儲訓類別</th>
                       <th>初培重培</th>
+                      <th>系列</th>
                       <th />
                     </tr>
                   </thead>
@@ -830,13 +828,6 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                         <td>
                           <strong>{s.name}</strong>
                         </td>
-                        <td>
-                          {seriesLabel(s) ? (
-                            <span className="chip subtle">{seriesLabel(s)}</span>
-                          ) : (
-                            <span className="hint">未指定</span>
-                          )}
-                        </td>
                         <td className="mono">{s.phone || ''}</td>
                         <td>{s.classroom}</td>
                         <td>{s.assignedClassroom ?? s.addedByClassroom ?? ''}</td>
@@ -846,6 +837,17 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                         <td>{s.role}</td>
                         <td>{s.extra?.['儲訓類別'] ?? ''}</td>
                         <td>{s.extra?.['初培重培'] ?? ''}</td>
+                        <td>
+                          {s.seriesIds.length > 0 ? (
+                            s.seriesIds.map((id) => (
+                              <span key={id} className="chip subtle">
+                                {series.find((x) => x.seriesId === id)?.name ?? '其他系列'}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="hint">未指定</span>
+                          )}
+                        </td>
                         <td className="ta-right">
                           <button className="btn tiny" onClick={() => setEditing({ ...s })}>
                             編輯
