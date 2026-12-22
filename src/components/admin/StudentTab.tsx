@@ -60,8 +60,9 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
   const [text, setText] = useState('');
   const [parsed, setParsed] = useState<{ rows: RosterRow[]; errors: string[] } | null>(null);
   const [search, setSearch] = useState('');
-  /** 兩個篩選條件（先選欄位、再選值，同時成立才顯示） */
+  /** 三個篩選條件（先選欄位、再選值，同時成立才顯示；不選就不生效） */
   const [conds, setConds] = useState<FilterCond[]>([
+    { field: '', value: '' },
     { field: '', value: '' },
     { field: '', value: '' },
   ]);
