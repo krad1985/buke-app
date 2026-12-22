@@ -104,22 +104,89 @@ const publicPayload = (s: {
  */
 const indexDoc = (key: string) => doc(db, 'phones', key);
 
-/** 用學員代碼或手機登入（手機接受帶不帶國碼） */
-export async function findStudentByLogin(input: string): Promise<Student | null> {
-  const keys = lookupKeys(input);
-  for (const key of keys) {
+interface IndexEntry {
+  region: string;
+  name: string;
+  studentId: string;
+}
+
+/**
+ * 索引文件格式：entries 為對應學員清單（一支電話可多人共用）；
+ * 頂層 region/name/studentId 保留第一位，給舊版程式相容讀取。
+ * 舊格式文件沒有 entries，以頂層欄位視為一位。
+ */
+function parseIndexEntries(data: Record<string, unknown> | undefined, fallbackId: string): IndexEntry[] {
+  if (!data) return [];
+  if (Array.isArray(data.entries)) {
+    return (data.entries as IndexEntry[]).filter((e) => e && e.region && e.studentId);
+  }
+  const region = (data.region as string) ?? '';
+  const studentId = (data.studentId as string) ?? fallbackId;
+  return region && studentId ? [{ region, name: (data.name as string) ?? '', studentId }] : [];
+}
+
+async function writeIndexEntries(key: string, entries: IndexEntry[]): Promise<void> {
+  if (entries.length === 0) {
+    await deleteDoc(indexDoc(key)).catch(() => undefined);
+    return;
+  }
+  const first = entries[0];
+  await setDoc(indexDoc(key), {
+    region: first.region,
+    name: first.name,
+    studentId: first.studentId,
+    entries,
+  });
+}
+
+/** 把學員加入某支電話的索引（同電話其他人不受影響） */
+async function upsertPhoneIndex(key: string, entry: IndexEntry): Promise<void> {
+  const snap = await getDoc(indexDoc(key)).catch(() => null);
+  const entries = parseIndexEntries(snap?.data(), key).filter(
+    (e) => !(e.region === entry.region && e.studentId === entry.studentId)
+  );
+  entries.push(entry);
+  await writeIndexEntries(key, entries);
+}
+
+/** 把學員從某支電話的索引移除（同電話其他人保留） */
+async function removeFromPhoneIndex(key: string, region: string, studentId: string): Promise<void> {
+  const snap = await getDoc(indexDoc(key)).catch(() => null);
+  if (!snap?.exists()) return;
+  const entries = parseIndexEntries(snap.data(), key).filter(
+    (e) => !(e.region === region && e.studentId === studentId)
+  );
+  await writeIndexEntries(key, entries);
+}
+
+/**
+ * 用學員代碼或手機登入（手機接受帶不帶國碼）。
+ * 電話多人共用時回傳多位，由登入畫面讓學員選自己。
+ */
+export async function findStudentsByLogin(input: string): Promise<Student[]> {
+  const found = new Map<string, IndexEntry>();
+  for (const key of lookupKeys(input)) {
     if (!key) continue;
     const idx = await getDoc(indexDoc(key));
     if (!idx.exists()) continue;
-    const data = idx.data() as { region?: string; studentId?: string };
-    const region = data.region ?? '';
-    const studentId = data.studentId ?? key;
-    if (!region) continue;
-    const snap = await getDoc(publicDoc(region, studentId));
-    if (!snap.exists()) continue;
-    return normalizeStudent({ ...(snap.data() as Student), studentId: snap.id, region });
+    for (const e of parseIndexEntries(idx.data(), key)) {
+      found.set(`${e.region}/${e.studentId}`, e);
+    }
   }
-  return null;
+  const students: Student[] = [];
+  for (const e of found.values()) {
+    const snap = await getDoc(publicDoc(e.region, e.studentId));
+    if (!snap.exists()) continue;
+    students.push(
+      normalizeStudent({ ...(snap.data() as Student), studentId: snap.id, region: e.region })
+    );
+  }
+  return students.sort((a, b) => a.name.localeCompare(b.name) || a.studentId.localeCompare(b.studentId));
+}
+
+export async function findStudentByLogin(input: string): Promise<Student | null> {
+  const list = await findStudentsByLogin(input);
+  return list[0] ?? null;
 }
 
 function normalizeStudent(s: Student): Student {
@@ -205,15 +272,17 @@ export async function saveStudent(student: Student, previousPhone?: string): Pro
   const oldKeys = phoneCandidates(previousPhone ?? '');
   const newKeys = phoneCandidates(student.phone ?? '');
   for (const key of oldKeys) {
-    if (key && !newKeys.includes(key)) await deleteDoc(indexDoc(key)).catch(() => undefined);
+    if (key && !newKeys.includes(key)) {
+      await removeFromPhoneIndex(key, student.region, student.studentId);
+    }
   }
 }
 
 async function writeIndexes(student: Student): Promise<void> {
   const base = { region: student.region, name: student.name, studentId: student.studentId };
-  await setDoc(indexDoc(student.studentId), base, { merge: true });
+  await setDoc(indexDoc(student.studentId), { ...base, entries: [base] });
   for (const key of phoneCandidates(student.phone ?? '')) {
-    if (key && isValidPhone(key)) await setDoc(indexDoc(key), base, { merge: true });
+    if (key && isValidPhone(key)) await upsertPhoneIndex(key, base);
   }
 }
 
@@ -232,7 +301,7 @@ export async function deleteStudent(region: string, studentId: string): Promise<
   await deleteDoc(studentDoc(region, studentId));
   await deleteDoc(publicDoc(region, studentId)).catch(() => undefined);
   await deleteDoc(indexDoc(studentId)).catch(() => undefined);
-  for (const key of phones) await deleteDoc(indexDoc(key)).catch(() => undefined);
+  for (const key of phones) await removeFromPhoneIndex(key, region, studentId);
 }
 
 /** 批次刪除（同時清掉進度與登入索引） */
@@ -455,6 +524,9 @@ export async function importRoster(
   }
 
   const entries = [...byId.entries()];
+  // 匯入前先記下既有電話，之後才能把改號的學員從舊號碼索引移除
+  const existingBefore = await listStudentsInRegion(region).catch(() => [] as Student[]);
+  const oldPhoneById = new Map(existingBefore.map((s) => [s.studentId, s.phone ?? '']));
   let created = 0;
   for (let i = 0; i < entries.length; i += 200) {
     const batch = writeBatch(db);
@@ -491,10 +563,7 @@ export async function importRoster(
         },
         { merge: true }
       );
-      batch.set(indexDoc(studentId), index, { merge: true });
-      for (const key of phoneCandidates(row.phone)) {
-        if (key) batch.set(indexDoc(key), index, { merge: true });
-      }
+      batch.set(indexDoc(studentId), { ...index, entries: [index] });
       const pub = publicPayload({
         studentId,
         name: row.name,
@@ -519,6 +588,42 @@ export async function importRoster(
       created += 1;
     }
     await batch.commit();
+  }
+
+  // 電話索引：一支電話可對應多位學員，依電話分組一次寫入，
+  // 並把改了電話的學員從舊號碼索引移除（同號碼其他人保留）。
+  const phoneOps = new Map<string, { add: IndexEntry[]; removeIds: Set<string> }>();
+  const opFor = (key: string) => {
+    let op = phoneOps.get(key);
+    if (!op) {
+      op = { add: [], removeIds: new Set() };
+      phoneOps.set(key, op);
+    }
+    return op;
+  };
+  for (const [studentId, row] of entries) {
+    const newKeys = phoneCandidates(row.phone).filter((k) => k && isValidPhone(k));
+    for (const key of newKeys) opFor(key).add.push({ region, name: row.name, studentId });
+    const oldPhone = oldPhoneById.get(studentId);
+    if (oldPhone !== undefined) {
+      for (const key of phoneCandidates(oldPhone)) {
+        if (key && !newKeys.includes(key)) opFor(key).removeIds.add(studentId);
+      }
+    }
+  }
+  const opEntries = [...phoneOps.entries()];
+  for (let i = 0; i < opEntries.length; i += 10) {
+    await Promise.all(
+      opEntries.slice(i, i + 10).map(async ([key, op]) => {
+        const snap = await getDoc(indexDoc(key)).catch(() => null);
+        const addIds = new Set(op.add.map((e) => e.studentId));
+        const kept = parseIndexEntries(snap?.data(), key).filter(
+          (e) =>
+            !(e.region === region && (op.removeIds.has(e.studentId) || addIds.has(e.studentId)))
+        );
+        await writeIndexEntries(key, [...kept, ...op.add]);
+      })
+    );
   }
 
   await setDoc(doc(db, 'regions', region), { name: region, updatedAt: Date.now() }, { merge: true });

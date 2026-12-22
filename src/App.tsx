@@ -211,7 +211,7 @@ export default function App() {
               <div className="notice warn mb-16">
                 訪客模式，不記錄進度。
                 <button className="link-btn" onClick={handleSwitchStudent}>
-                  輸入手機號碼
+                  輸入學員代碼
                 </button>
               </div>
             )}
