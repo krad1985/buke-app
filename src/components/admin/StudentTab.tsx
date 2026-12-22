@@ -21,6 +21,23 @@ import type { RosterRow } from '../../lib/roster';
 
 const TEMPLATE_HEADER = ['學員代碼', '學員姓名', '母班行政組織', '所屬教室', '時段', '大組', '小組', '身份別', '手機'];
 
+/** 篩選條件可選的欄位 */
+const FILTER_FIELDS = [
+  { key: 'assignedClassroom', label: '所屬教室' },
+  { key: 'classSlot', label: '時段' },
+  { key: 'groupLarge', label: '大組' },
+  { key: 'groupSmall', label: '小組' },
+  { key: 'classroom', label: '母班' },
+  { key: 'role', label: '身份' },
+  { key: 'series', label: '系列' },
+] as const;
+type FilterField = (typeof FILTER_FIELDS)[number]['key'];
+interface FilterCond {
+  field: FilterField | '';
+  /** ''＝未選值；'__none'＝未設定；其餘為實際值（系列為 seriesId） */
+  value: string;
+}
+
 export default function StudentTab({ profile, series }: { profile: AdminProfile; series: Series[] }) {
   const fixedRegion =
     profile.role === 'region' || profile.role === 'classroom' ? profile.region : '';
@@ -33,10 +50,11 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
   const [text, setText] = useState('');
   const [parsed, setParsed] = useState<{ rows: RosterRow[]; errors: string[] } | null>(null);
   const [search, setSearch] = useState('');
-  /** ''＝全部；'__none'＝未指定系列；其餘為 seriesId */
-  const [seriesFilter, setSeriesFilter] = useState('');
-  /** ''＝全部時段；'__none'＝未設定時段；其餘為時段名稱 */
-  const [slotFilter, setSlotFilter] = useState('');
+  /** 兩個篩選條件（先選欄位、再選值，同時成立才顯示） */
+  const [conds, setConds] = useState<FilterCond[]>([
+    { field: '', value: '' },
+    { field: '', value: '' },
+  ]);
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<Student | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -152,13 +170,44 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     [fixedClassroom]
   );
 
+  /** 學員某欄位的值（篩選比對用） */
+  const fieldValue = useCallback((s: Student, field: FilterField): string => {
+    switch (field) {
+      case 'assignedClassroom':
+        return s.assignedClassroom ?? s.addedByClassroom ?? '';
+      case 'classSlot':
+        return s.classSlot ?? '';
+      case 'groupLarge':
+        return s.groupLarge;
+      case 'groupSmall':
+        return s.groupSmall;
+      case 'classroom':
+        return s.classroom;
+      case 'role':
+        return s.role;
+      case 'series':
+        return '';
+    }
+  }, []);
+
+  const matchCond = useCallback(
+    (s: Student, cond: FilterCond): boolean => {
+      if (!cond.field || !cond.value) return true;
+      if (cond.field === 'series') {
+        return cond.value === '__none'
+          ? s.seriesIds.length === 0
+          : s.seriesIds.includes(cond.value);
+      }
+      const v = fieldValue(s, cond.field);
+      return cond.value === '__none' ? v === '' : v === cond.value;
+    },
+    [fieldValue]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim();
     return filterByClassroom(students ?? []).filter((s) => {
-      if (seriesFilter === '__none' && s.seriesIds.length > 0) return false;
-      if (seriesFilter && seriesFilter !== '__none' && !s.seriesIds.includes(seriesFilter)) return false;
-      if (slotFilter === '__none' && (s.classSlot ?? '') !== '') return false;
-      if (slotFilter && slotFilter !== '__none' && (s.classSlot ?? '') !== slotFilter) return false;
+      if (!conds.every((c) => matchCond(s, c))) return false;
       if (!q) return true;
       return (
         s.name.includes(q) ||
@@ -167,19 +216,33 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
         s.classroom.includes(q) ||
         (s.assignedClassroom ?? '').includes(q) ||
         (s.classSlot ?? '').includes(q) ||
-        s.groupSmall.includes(q)
+        s.groupLarge.includes(q) ||
+        s.groupSmall.includes(q) ||
+        s.role.includes(q)
       );
     });
-  }, [students, search, seriesFilter, slotFilter, filterByClassroom]);
+  }, [students, search, conds, matchCond, filterByClassroom]);
 
-  /** 名單裡出現過的時段（篩選選單用） */
-  const slotOptions = useMemo(
-    () =>
-      [...new Set(filterByClassroom(students ?? []).map((s) => s.classSlot ?? '').filter(Boolean))].sort(
-        (a, b) => a.localeCompare(b)
-      ),
-    [students, filterByClassroom]
+  /** 某欄位在名單裡出現過的值（篩選值選單用）；系列回傳 id 與名稱 */
+  const valueOptions = useCallback(
+    (field: FilterField): { value: string; label: string }[] => {
+      if (field === 'series') {
+        return series.map((x) => ({ value: x.seriesId, label: x.name }));
+      }
+      const values = [
+        ...new Set(
+          filterByClassroom(students ?? [])
+            .map((s) => fieldValue(s, field))
+            .filter(Boolean)
+        ),
+      ].sort((a, b) => a.localeCompare(b));
+      return values.map((v) => ({ value: v, label: v }));
+    },
+    [students, series, filterByClassroom, fieldValue]
   );
+
+  const setCond = (i: number, patch: Partial<FilterCond>) =>
+    setConds((prev) => prev.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
 
   /** 學員所屬系列名稱（僅顯示此帳號可見的系列；其餘以「其他系列」表示） */
   const seriesLabel = (s: Student) => {
@@ -653,42 +716,51 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                 <button className="btn small" onClick={handleExportRoster} disabled={filtered.length === 0}>
                   匯出名單
                 </button>
-                <select
-                  className="select"
-                  style={{ width: 150 }}
-                  value={seriesFilter}
-                  onChange={(e) => setSeriesFilter(e.target.value)}
-                  aria-label="依系列篩選"
-                >
-                  <option value="">全部系列</option>
-                  <option value="__none">未指定系列</option>
-                  {series.map((s) => (
-                    <option key={s.seriesId} value={s.seriesId}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                {slotOptions.length > 0 && (
-                  <select
-                    className="select"
-                    style={{ width: 150 }}
-                    value={slotFilter}
-                    onChange={(e) => setSlotFilter(e.target.value)}
-                    aria-label="依時段篩選"
-                  >
-                    <option value="">全部時段</option>
-                    {slotOptions.map((slot) => (
-                      <option key={slot} value={slot}>
-                        {slot}
-                      </option>
-                    ))}
-                    <option value="__none">未設定時段</option>
-                  </select>
-                )}
+                {conds.map((cond, i) => (
+                  <span key={i} className="row-gap" style={{ gap: 4 }}>
+                    <select
+                      className="select"
+                      style={{ width: 110 }}
+                      value={cond.field}
+                      onChange={(e) =>
+                        setCond(i, { field: e.target.value as FilterField | '', value: '' })
+                      }
+                      aria-label={`篩選條件${i + 1}欄位`}
+                    >
+                      <option value="">篩選欄位</option>
+                      {FILTER_FIELDS.filter(
+                        (f) =>
+                          !(f.key === 'assignedClassroom' && fixedClassroom) &&
+                          conds.every((c, idx) => idx === i || c.field !== f.key)
+                      ).map((f) => (
+                        <option key={f.key} value={f.key}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="select"
+                      style={{ width: 140 }}
+                      value={cond.value}
+                      disabled={!cond.field}
+                      onChange={(e) => setCond(i, { value: e.target.value })}
+                      aria-label={`篩選條件${i + 1}值`}
+                    >
+                      <option value="">全部</option>
+                      {cond.field &&
+                        valueOptions(cond.field).map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      {cond.field && <option value="__none">未設定</option>}
+                    </select>
+                  </span>
+                ))}
                 <input
                   className="input"
-                  style={{ width: 200 }}
-                  placeholder="搜尋代碼 / 姓名 / 手機"
+                  style={{ width: 220 }}
+                  placeholder="搜尋代碼 / 姓名 / 手機 / 教室 / 組別"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
