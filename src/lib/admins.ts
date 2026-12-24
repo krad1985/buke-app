@@ -203,8 +203,34 @@ export async function logoutAdmin(): Promise<void> {
 
 /** 第一次使用：建立最高權限帳號，並放下 bootstrap 標記 */
 export async function bootstrapAdmin(email: string, pass: string, name: string): Promise<AdminProfile> {
-  const cred = await createUserWithEmailAndPassword(auth, email.trim(), pass);
-  const uid = cred.user.uid;
+  let uid: string;
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), pass);
+    uid = cred.user.uid;
+  } catch (err) {
+    // 申請被拒絕或帳號被移除時只刪權限文件，登入帳號還在，
+    // 重新申請會撞到 email 已存在：用填寫的密碼登入驗證，
+    // 通過且確實沒有權限文件時，補回待核准申請。
+    if ((err as { code?: string }).code !== 'auth/email-already-in-use') throw err;
+    let cred;
+    try {
+      cred = await signInWithEmailAndPassword(auth, email.trim(), pass);
+    } catch {
+      throw new Error(
+        '這個電子郵件已註冊過。請用第一次申請時設定的密碼重新申請；忘記密碼請聯絡總管理員協助重設。'
+      );
+    }
+    uid = cred.user.uid;
+    const existing = await loadProfile(uid).catch(() => null);
+    if (existing) {
+      await signOut(auth).catch(() => undefined);
+      throw new Error(
+        existing.pending
+          ? '這個電子郵件已有待核准的申請，請等候核准，不要重複申請。'
+          : '這個電子郵件已有管理帳號，請直接登入。'
+      );
+    }
+  }
   await setDoc(adminRef(uid), {
     account: uid,
     email: email.trim(),
