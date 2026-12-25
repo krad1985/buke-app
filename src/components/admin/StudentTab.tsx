@@ -984,7 +984,18 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
                               setListError(null);
                               try {
                                 await deleteStudent(s.region, s.studentId);
-                                setListMessage(`已刪除「${s.name}」。`);
+                                const logged = await logEventConfirmed({
+                                  action: 'roster.delete',
+                                  target: s.region,
+                                  detail: { count: 1, exported: false, studentId: s.studentId, name: s.name },
+                                });
+                                if (logged) {
+                                  setListMessage(`已刪除「${s.name}」。`);
+                                } else {
+                                  setListError(
+                                    `已刪除「${s.name}」。（警告：操作紀錄寫入失敗，這次刪除不會出現在紀錄裡，請告知總管理員）`
+                                  );
+                                }
                               } catch (e) {
                                 setListError('刪除失敗：' + (e as Error).message);
                               } finally {
