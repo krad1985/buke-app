@@ -43,10 +43,10 @@ export function setAuditOwner(owner: string): void {
   auditOwner = owner;
 }
 
-export function logEvent(event: AuditEvent): void {
+function auditDoc(event: AuditEvent) {
   const user = auth.currentUser;
-  if (!user) return;
-  void addDoc(collection(db, 'auditLogs'), {
+  if (!user) return null;
+  return {
     at: Date.now(),
     iso: new Date().toISOString(),
     actorUid: user.uid,
@@ -55,5 +55,29 @@ export function logEvent(event: AuditEvent): void {
     target: event.target ?? '',
     detail: event.detail ?? {},
     owner: auditOwner,
-  }).catch(() => undefined);
+  };
+}
+
+export function logEvent(event: AuditEvent): void {
+  const data = auditDoc(event);
+  if (!data) return;
+  void addDoc(collection(db, 'auditLogs'), data).catch(() => undefined);
+}
+
+/**
+ * 重要操作（刪除名單）用：等紀錄寫入確認，失敗自動重試一次，
+ * 回傳是否寫入成功，讓呼叫端警告操作者，不要刪了卻查不到紀錄。
+ */
+export async function logEventConfirmed(event: AuditEvent): Promise<boolean> {
+  const data = auditDoc(event);
+  if (!data) return false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await addDoc(collection(db, 'auditLogs'), data);
+      return true;
+    } catch {
+      /* 重試一次 */
+    }
+  }
+  return false;
 }

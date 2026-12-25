@@ -17,7 +17,7 @@ import {
   saveStudent,
 } from '../../lib/roster';
 import { getPrefRegion, setPrefRegion } from '../../lib/adminPrefs';
-import { logEvent } from '../../lib/audit';
+import { logEvent, logEventConfirmed } from '../../lib/audit';
 import { REGIONS } from '../../lib/regions';
 import type { AdminProfile, Series, Student } from '../../types';
 import type { RosterRow } from '../../lib/roster';
@@ -312,12 +312,20 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
     setListError(null);
     try {
       const result = await deleteStudents(region, selected);
-      logEvent({ action: 'roster.delete', target: region, detail: { count: result.deleted, exported: false } });
+      const logged = await logEventConfirmed({
+        action: 'roster.delete',
+        target: region,
+        detail: { count: result.deleted, exported: false },
+      });
+      const logWarn = logged ? '' : '（警告：操作紀錄寫入失敗，這次刪除不會出現在紀錄裡，請告知總管理員）';
       if (result.failed.length > 0) {
         setListError(
           `已刪除 ${result.deleted} 位，${result.failed.length} 位刪除失敗：` +
-            result.failed.map((f) => `${f.studentId}（${f.message}）`).join('、')
+            result.failed.map((f) => `${f.studentId}（${f.message}）`).join('、') +
+            logWarn
         );
+      } else if (logWarn) {
+        setListError(`已刪除 ${result.deleted} 位學員。${logWarn}`);
       } else {
         setListMessage(`已刪除 ${result.deleted} 位學員。`);
       }
@@ -416,12 +424,20 @@ export default function StudentTab({ profile, series }: { profile: AdminProfile;
 
     try {
       const result = await deleteStudents(region, selected);
-      logEvent({ action: 'roster.delete', target: region, detail: { count: result.deleted, exported: true } });
+      const logged = await logEventConfirmed({
+        action: 'roster.delete',
+        target: region,
+        detail: { count: result.deleted, exported: true },
+      });
+      const logWarn = logged ? '' : '（警告：操作紀錄寫入失敗，這次刪除不會出現在紀錄裡，請告知總管理員）';
       if (result.failed.length > 0) {
         setListError(
           `封存檔已下載；已刪除 ${result.deleted} 位，${result.failed.length} 位刪除失敗：` +
-            result.failed.map((f) => `${f.studentId}（${f.message}）`).join('、')
+            result.failed.map((f) => `${f.studentId}（${f.message}）`).join('、') +
+            logWarn
         );
+      } else if (logWarn) {
+        setListError(`已匯出並刪除 ${result.deleted} 位學員。${logWarn}`);
       } else {
         setListMessage(`已匯出並刪除 ${result.deleted} 位學員。`);
       }
