@@ -4,6 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#3c5f52" />
+    <script>
+      // 在 LINE 內建瀏覽器開啟時，自動改用手機瀏覽器開啟（LINE 官方參數）
+      (function () {
+        if (/Line\//i.test(navigator.userAgent)) {
+          var url = new URL(window.location.href);
+          if (url.searchParams.get('openExternalBrowser') !== '1') {
+            url.searchParams.set('openExternalBrowser', '1');
+            window.location.replace(url.toString());
+          }
+        }
+      })();
+    </script>
     <title>線上學習系統</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,8 +23,8 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="./assets/index-CFg0CnkJ.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CduNlRZx.css">
+    <script type="module" crossorigin src="./assets/index-eRDOt6SE.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-4Mkf-MAz.css">
   </head>
   <body>
     <div id="root"></div>
