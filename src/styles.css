@@ -630,6 +630,52 @@ button {
   cursor: pointer;
 }
 
+.volume-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.volume {
+  width: 84px;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  outline: none;
+}
+
+.volume:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.volume::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.volume::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  cursor: pointer;
+}
+
+@media (max-width: 560px) {
+  .volume {
+    width: 56px;
+  }
+}
+
 .seek::-moz-range-thumb {
   width: 12px;
   height: 12px;

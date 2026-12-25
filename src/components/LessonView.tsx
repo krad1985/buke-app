@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDuration, fmtTime, segmentSeconds } from '../lib/format';
-import { IconPause, IconPlay, IconUsers } from './Icons';
+import { IconPause, IconPlay, IconUsers, IconVolume } from './Icons';
 import { createPlayer, SEEK_HOLD_MS, type PlayerHandle } from '../lib/player';
 import { courseVideo } from '../lib/video';
 import { listPublicStudentsInRegion } from '../lib/roster';
@@ -47,6 +47,13 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
   const [isFull, setIsFull] = useState(false);
   const [pseudoFull, setPseudoFull] = useState(false);
   const [rate, setRate] = useState(1);
+  const [volume, setVolume] = useState(() => {
+    const raw = localStorage.getItem('buke.volume');
+    const v = raw === null ? NaN : Number(raw);
+    return Number.isFinite(v) && v >= 0 && v <= 100 ? v : 100;
+  });
+  const volumeRef = useRef(volume);
+  const prevVolumeRef = useRef(volume > 0 ? volume : 100);
   const [peersOpen, setPeersOpen] = useState(false);
   const [peerCount, setPeerCount] = useState<number | null>(null);
   const [textSize, setTextSize] = useState<'s' | 'm' | 'l'>(() => {
@@ -114,6 +121,7 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
           const target = Math.min(from, (d || from) - 1);
           playerRef.current?.seek(Math.max(target, 0));
         }
+        playerRef.current?.setVolume(volumeRef.current);
         setReady(true);
       },
       onStateChange: (isPlaying) => {
@@ -256,6 +264,16 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
     if (Number.isFinite(sec)) seekTo(sec);
     setScrub(null);
   };
+
+  const changeVolume = (v: number) => {
+    setVolume(v);
+    volumeRef.current = v;
+    if (v > 0) prevVolumeRef.current = v;
+    localStorage.setItem('buke.volume', String(v));
+    playerRef.current?.setVolume(v);
+  };
+
+  const toggleMute = () => changeVolume(volume > 0 ? 0 : prevVolumeRef.current);
 
   const changeRate = (r: number) => {
     setRate(r);
@@ -652,6 +670,29 @@ export default function LessonView({ course, initialProgress, onSaveProgress, on
                   {free
                     ? `${fmtTime(shownTime)} / ${fmtTime(duration)}`
                     : `${fmtTime(Math.max(shownTime - segStart, 0))} / ${fmtTime(Math.max(segEnd - segStart, 0))}`}
+                </span>
+
+                <span className="volume-ctl">
+                  <button
+                    className="btn icon"
+                    onClick={toggleMute}
+                    disabled={!ready}
+                    aria-label={volume > 0 ? '靜音' : '取消靜音'}
+                    title="音量"
+                  >
+                    <IconVolume muted={volume === 0} />
+                  </button>
+                  <input
+                    className="volume"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={volume}
+                    onChange={(e) => changeVolume(Number(e.target.value))}
+                    disabled={!ready}
+                    aria-label="音量"
+                  />
                 </span>
 
                 {course.allowSpeedChange === true && (

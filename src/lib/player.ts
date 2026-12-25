@@ -1,4 +1,4 @@
-﻿import { loadYouTubeApi, type YTPlayer } from './youtube';
+import { loadYouTubeApi, type YTPlayer } from './youtube';
 import type { VideoRef } from './video';
 
 export interface PlayerHandle {
@@ -9,6 +9,8 @@ export interface PlayerHandle {
   getCurrentTime(): number;
   getDuration(): number;
   setRate(rate: number): void;
+  /** 音量 0–100 */
+  setVolume(volume: number): void;
   destroy(): void;
 }
 
@@ -122,6 +124,10 @@ async function createYouTubePlayer(opts: Options): Promise<PlayerHandle> {
       return typeof d === 'number' && Number.isFinite(d) ? d : 0;
     },
     setRate: (r) => player?.setPlaybackRate(r),
+    setVolume: (v) => {
+      if (v > 0) player?.unMute();
+      player?.setVolume(v);
+    },
     destroy: () => {
       try {
         player?.destroy();
@@ -144,6 +150,7 @@ async function createVimeoPlayer(opts: Options): Promise<PlayerHandle> {
     getCurrentTime: () => Promise<number>;
     getDuration: () => Promise<number>;
     setPlaybackRate: (r: number) => Promise<number>;
+    setVolume: (v: number) => Promise<number>;
     destroy: () => Promise<void>;
     on: (event: string, cb: () => void) => void;
   };
@@ -227,6 +234,7 @@ async function createVimeoPlayer(opts: Options): Promise<PlayerHandle> {
     getCurrentTime: () => cachedTime,
     getDuration: () => cachedDuration,
     setRate: (r) => void player.setPlaybackRate(r).catch(() => undefined),
+    setVolume: (v) => void player.setVolume(v / 100).catch(() => undefined),
     destroy: () => {
       disposed = true;
       window.clearInterval(timer);

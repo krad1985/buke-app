@@ -6,6 +6,8 @@ export interface YTPlayer {
   getDuration(): number;
   getPlayerState(): number;
   setPlaybackRate(rate: number): void;
+  setVolume(volume: number): void;
+  unMute(): void;
   destroy(): void;
 }
 

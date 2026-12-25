@@ -19,6 +19,31 @@ export function IconPause({ size = 14 }: IconProps) {
   );
 }
 
+export function IconVolume({ size = 16, muted = false }: IconProps & { muted?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2 6v4h2.5L8 13V3L4.5 6H2z" fill="currentColor" />
+      {muted ? (
+        <path
+          d="M10.5 6l4 4m0-4l-4 4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      ) : (
+        <path
+          d="M10.2 5.5a3.6 3.6 0 0 1 0 5M12 4a6 6 0 0 1 0 8"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  );
+}
+
 export function IconCheck({ size = 14 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
