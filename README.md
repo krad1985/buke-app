@@ -84,13 +84,11 @@ regions/{區域}/students/{學員代碼}/progress/{courseId}  學習進度
 `firestore.rules` 是權限模型的一部分，改版後需部署才生效：
 `firebase deploy --only firestore:rules`，或把檔案內容貼到 Firebase Console 的 Firestore 規則頁發布。
 只更新前端（GitHub Pages）不會更新規則。
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /{document=**} { allow read, write: if true; }
-  }
-}
-```
+
+規則內容以 repo 的 `firestore.rules` 為唯一準據：Firebase Auth＋admins 權限模型，
+名單依區域／教室分區、auditLogs 只增不改、secrets 全關。
+不要使用任何「全部開放」的舊範例規則（例如 `allow read, write: if true`），
+那會讓名單與管理員資料被任何人讀寫。
 
 ## 開發
 
