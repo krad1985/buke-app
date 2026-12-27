@@ -4,7 +4,7 @@
 
 - 前端：Vite + React 18 + TypeScript
 - 影片：YouTube 內嵌（公開或不公開）
-- 資料庫：Firebase Firestore（不使用 Firebase Auth）
+- 資料庫：Firebase Firestore；管理端使用 Firebase Auth（電子郵件＋密碼），學員端免登入讀取公開投影
 - 網站：<https://krad1985.github.io/buke-app/>
 
 ## 角色
