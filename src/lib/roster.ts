@@ -49,6 +49,10 @@ export function phoneCandidates(input: string): string[] {
   } else if (d.startsWith('0')) {
     out.add(d);
     out.add('886' + d.slice(1));
+  } else if (/^9\d{8}$/.test(d)) {
+    // Excel 把手機當數字存時開頭的 0 會消失：9 碼 9 開頭視為台灣手機補 0
+    out.add('0' + d);
+    out.add('886' + d);
   } else {
     out.add(d);
   }
